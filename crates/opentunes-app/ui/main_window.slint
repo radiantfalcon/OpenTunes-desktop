@@ -1,0 +1,1964 @@
+import { ListView } from "std-widgets.slint";
+import {
+    Theme, SidebarPlaylistItem, TrackItem, PlaylistCardItem, SpeedDialCardItem,
+    DownloadTaskItem, PickerPlaylistItem, LyricRowItem
+} from "types.slint";
+import {
+    CaptionButton, CoverTile, IconButton, IconGlyph, LogoMark, MosaicTile,
+    PillButton, SimpleSlider, SwitchToggle, TrackRowView
+} from "components.slint";
+import {
+    DeletePlaylistModal, DownloadPopoverOverlay, NewPlaylistModal,
+    PlaylistPickerModal, SearchDropdownOverlay, TrackMenuOverlay
+} from "overlays.slint";
+import { ExpandedPlayerView } from "expanded_player.slint";
+
+component SidebarNavRow inherits Rectangle {
+    in property <string> label;
+    in property <string> icon-path;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 38px;
+    border-radius: 8px;
+    background: active ? Theme.bg-elevated : (touch.has-hover ? Theme.bg-hover : transparent);
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            IconGlyph {
+                size: 18px;
+                stroked: true;
+                tint: active ? Theme.text-primary : Theme.text-secondary;
+                path-data: icon-path;
+            }
+        }
+        Text {
+            text: label;
+            font-size: 13.5px;
+            font-weight: active ? 600 : 500;
+            color: active ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component PlaylistReorderRow inherits Rectangle {
+    in property <int> idx;
+    in property <int> total-count;
+    in property <string> title;
+    in property <string> subtitle;
+    callback dropped(int, int);
+
+    property <bool> dragging: false;
+    property <length> start-y: 0px;
+    property <length> drag-dy: 0px;
+
+    height: 54px;
+    border-radius: 8px;
+    background: dragging ? Theme.bg-elevated : (t.has-hover ? Theme.bg-hover : Theme.bg-card);
+    border-width: 1px;
+    border-color: dragging ? Theme.text-primary : Theme.border-subtle;
+
+    t := TouchArea {
+        mouse-cursor: grab;
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                root.dragging = true;
+                root.start-y = self.mouse-y;
+                root.drag-dy = 0px;
+            } else if (ev.kind == PointerEventKind.up && root.dragging) {
+                root.dragging = false;
+                let step = Math.round((root.drag-dy) / 56px);
+                let target = clamp(root.idx + step, 0, max(0, root.total-count - 1));
+                root.drag-dy = 0px;
+                if (target != root.idx) {
+                    root.dropped(root.idx, target);
+                }
+            }
+        }
+        moved => {
+            if (root.dragging) {
+                root.drag-dy = self.mouse-y - root.start-y;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            IconGlyph {
+                size: 16px;
+                stroked: true;
+                tint: dragging ? Theme.text-primary : Theme.text-faint;
+                path-data: "M5 8 H19 M5 12 H19 M5 16 H19";
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: title;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: subtitle;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: dragging ? "Drop to reorder" : "Drag";
+            font-size: 11.5px;
+            color: dragging ? Theme.active-accent : Theme.text-faint;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "OpenTunes";
+    no-frame: true;
+    background: Theme.bg-black;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 960px;
+    min-height: 620px;
+
+    // Navigation & Shell State
+    in-out property <int> active-route: 0; // 0 = Home, 1 = Library, 2 = Playlist, 3 = Settings
+    in property <string> active-playlist-id: "";
+    in-out property <bool> player-expanded: false;
+    in-out property <int> expanded-tab: 0; // 0 = Up Next, 1 = Lyrics
+
+    changed player-expanded => {
+        root.expanded-state-changed(root.player-expanded, root.expanded-tab);
+    }
+    changed expanded-tab => {
+        root.expanded-state-changed(root.player-expanded, root.expanded-tab);
+    }
+
+    // Search
+    in-out property <string> search-query: "";
+    in-out property <bool> search-dropdown-open: false;
+    in property <bool> search-loading: false;
+    in property <string> search-error: "";
+    in property <bool> search-has-link: false;
+    in property <string> search-link-title: "";
+    in property <string> search-link-subtitle: "";
+    in property <image> search-link-cover;
+    in property <bool> search-has-link-cover: false;
+    in property <[TrackItem]> search-results: [];
+
+    // Sidebar Playlists
+    in property <[SidebarPlaylistItem]> sidebar-playlists: [];
+
+    // Home Data (Speed Dial max 3 pages, 9 tiles per page; no header text)
+    in property <int> speed-dial-page: 0;
+    in property <int> speed-dial-total-pages: 1;
+    in property <[SpeedDialCardItem]> speed-dial-tiles: [];
+    in property <[TrackItem]> most-repeated: [];
+    in property <[TrackItem]> quick-picks: [];
+
+    // Library Data
+    in property <[PlaylistCardItem]> library-playlists: [];
+    in property <[TrackItem]> downloaded-tracks: [];
+
+    // Active Playlist Detail Data
+    in property <string> playlist-title: "";
+    in property <string> playlist-counts: "";
+    in property <int> playlist-missing-count: 0;
+    in property <image> playlist-c0;
+    in property <bool> playlist-has-c0: false;
+    in property <image> playlist-c1;
+    in property <bool> playlist-has-c1: false;
+    in property <image> playlist-c2;
+    in property <bool> playlist-has-c2: false;
+    in property <image> playlist-c3;
+    in property <bool> playlist-has-c3: false;
+    in-out property <bool> playlist-edit-mode: false;
+    in property <[TrackItem]> playlist-tracks: [];
+
+    // Settings
+    in property <string> settings-format: "mp3";
+    in property <string> settings-bitrate: "320k";
+    in property <int> settings-concurrency: 2;
+    in-out property <bool> settings-save-lrc: true;
+    in property <string> settings-download-dir: "";
+    in property <string> app-version: "1.0.0";
+    in property <bool> update-checking: false;
+    in property <bool> update-available: false;
+    in property <string> update-new-version: "";
+    in property <string> update-message: "Up to date";
+    in property <float> update-progress: -1.0;
+
+    // Player State
+    in property <string> cur-track-id: "";
+    in property <string> cur-track-title: "Nothing playing";
+    in property <string> cur-track-artist: "Pick a track or press Random Mix";
+    in property <image> cur-cover;
+    in property <bool> cur-has-cover: false;
+    in property <color> accent-top: #181818;
+    in property <bool> is-playing: false;
+    in property <bool> is-buffering: false;
+    in property <bool> shuffle: false;
+    in property <int> repeat-mode: 0; // 0=Off, 1=All, 2=One
+    in property <float> progress-frac: 0.0;
+    in property <string> pos-label: "0:00";
+    in property <string> dur-label: "0:00";
+    in property <float> volume: 0.85;
+    in property <bool> muted: false;
+    in property <[TrackItem]> queue: [];
+    in property <int> current-queue-index: -1;
+    in property <[LyricRowItem]> lyric-rows: [];
+    in property <string> plain-lyrics: "";
+    in property <bool> has-lyrics: false;
+    in property <int> active-lyric-line: -1;
+    in property <int> active-lyric-word: -1;
+    in property <float> active-lyric-word-frac: 0.0;
+    in property <length> lyrics-scroll-y: 0px;
+
+    // Downloads Popover State
+    in-out property <bool> download-popover-open: false;
+    in property <bool> download-active: false;
+    in property <string> download-btn-label: "Downloads";
+    in property <string> download-header-label: "Downloads";
+    in property <int> download-completed: 0;
+    in property <int> download-total: 0;
+    in property <int> download-failed: 0;
+    in property <bool> download-finished: true;
+    in property <bool> download-paused: false;
+    in property <string> download-active-title: "";
+    in property <string> download-speed: "0.0 MB/s";
+    in property <float> download-progress-frac: 0.0;
+    in property <[DownloadTaskItem]> download-tasks: [];
+
+    // Modal Overlays
+    in-out property <bool> track-menu-open: false;
+    in property <string> track-menu-title: "";
+    in property <string> track-menu-artist: "";
+    in property <bool> track-menu-downloaded: false;
+    in property <bool> track-menu-in-playlist: false;
+
+    in-out property <bool> playlist-picker-open: false;
+    in property <bool> playlist-picker-and-dl: false;
+    in property <[PickerPlaylistItem]> playlist-picker-items: [];
+    in-out property <string> playlist-picker-new-title: "";
+
+    in-out property <bool> new-playlist-open: false;
+    in-out property <string> new-playlist-title: "";
+
+    in-out property <bool> delete-playlist-open: false;
+    in property <string> delete-playlist-title: "";
+
+    // Compact floating toast (bottom-right self-sizing pill)
+    in property <bool> toast-visible: false;
+    in property <string> toast-message: "";
+    in property <bool> toast-error: false;
+
+    // Window & Shell Callbacks
+    callback window-drag;
+    callback window-minimize;
+    callback window-toggle-maximize;
+    callback window-close;
+    callback window-resize(int); // 0=N,1=S,2=W,3=E,4=NW,5=NE,6=SW,7=SE
+
+    // Navigation & Search Callbacks
+    callback navigate(int, string); // route, playlist_id
+    callback search-changed(string);
+    callback search-submitted(string);
+    callback download-all-link;
+    callback play-search-track(int);
+    callback menu-search-track(int);
+
+    // Home Callbacks
+    callback speed-dial-prev;
+    callback speed-dial-next;
+    callback speed-dial-tile-clicked(int);
+    callback play-most-repeated(int);
+    callback menu-most-repeated(int);
+    callback play-quick-pick(int);
+    callback menu-quick-pick(int);
+    callback play-random-dice;
+
+    // Library & Playlist Callbacks
+    callback play-library-playlist(string);
+    callback request-delete-playlist(string, string);
+    callback play-downloaded-track(int);
+    callback menu-downloaded-track(int);
+    callback play-playlist(bool); // shuffle
+    callback download-playlist-missing;
+    callback toggle-playlist-edit;
+    callback reorder-playlist-track(int, int);
+    callback play-playlist-track(int);
+    callback menu-playlist-track(int);
+
+    // Settings & Updates Callbacks
+    callback set-format(string);
+    callback set-bitrate(string);
+    callback set-concurrency(int);
+    callback set-save-lrc(bool);
+    callback pick-download-folder;
+    callback check-updates;
+    callback install-update;
+
+    // Player Callbacks
+    callback toggle-play-pause;
+    callback skip-next;
+    callback skip-prev;
+    callback toggle-shuffle;
+    callback cycle-repeat;
+    callback seek-frac(float);
+    callback seek-preview(float);
+    callback seek-by-ms(int);
+    callback seek-to-ms(int);
+    callback set-volume(float);
+    callback toggle-mute;
+    callback jump-queue(int);
+    callback expanded-state-changed(bool, int);
+
+    // Download & Modal Callbacks
+    callback pause-resume-downloads;
+    callback cancel-downloads;
+    callback clear-finished-downloads;
+    callback tm-play-next;
+    callback tm-add-to-queue;
+    callback tm-download;
+    callback tm-add-playlist;
+    callback tm-add-playlist-and-dl;
+    callback tm-remove-from-playlist;
+    callback tm-delete-downloaded;
+    callback picker-toggle-item(int);
+    callback picker-inline-create(string);
+    callback picker-confirm;
+    callback create-playlist(string);
+    callback confirm-delete-playlist;
+
+    // Global Keyboard Shortcuts
+    global-keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                root.player-expanded = false;
+                root.search-dropdown-open = root.search-query != "";
+                search-input.focus();
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (root.track-menu-open) { root.track-menu-open = false; return accept; }
+                if (root.playlist-picker-open) { root.playlist-picker-open = false; return accept; }
+                if (root.delete-playlist-open) { root.delete-playlist-open = false; return accept; }
+                if (root.new-playlist-open) { root.new-playlist-open = false; return accept; }
+                if (root.download-popover-open) { root.download-popover-open = false; return accept; }
+                if (root.search-dropdown-open) { root.search-dropdown-open = false; return accept; }
+                if (root.player-expanded) { root.player-expanded = false; return accept; }
+                return reject;
+            }
+            if (!search-input.has-focus) {
+                if (event.modifiers.control && event.text == Key.LeftArrow) {
+                    root.skip-prev();
+                    return accept;
+                }
+                if (event.modifiers.control && event.text == Key.RightArrow) {
+                    root.skip-next();
+                    return accept;
+                }
+                if (event.text == " ") {
+                    root.toggle-play-pause();
+                    return accept;
+                }
+                if (event.text == "l" || event.text == "L") {
+                    if (root.player-expanded && root.expanded-tab == 1) {
+                        root.player-expanded = false;
+                    } else {
+                        root.expanded-tab = 1;
+                        root.player-expanded = true;
+                    }
+                    return accept;
+                }
+                if (event.text == "q" || event.text == "Q") {
+                    if (root.player-expanded && root.expanded-tab == 0) {
+                        root.player-expanded = false;
+                    } else {
+                        root.expanded-tab = 0;
+                        root.player-expanded = true;
+                    }
+                    return accept;
+                }
+                if (event.text == "m" || event.text == "M") {
+                    root.toggle-mute();
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow) {
+                    root.seek-by-ms(-5000);
+                    return accept;
+                }
+                if (event.text == Key.RightArrow) {
+                    root.seek-by-ms(5000);
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        // LAYER 1: Base Workspace + Bottom Player Bar
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            // Reserved fixed slot for permanent Root Top Chrome Bar (y: 0..56px)
+            Rectangle { height: 56px; background: Theme.bg-black; }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 0px;
+
+                // Left Sidebar (228px, strictly below top chrome)
+                Rectangle {
+                    width: 228px;
+                    background: Theme.bg-sidebar;
+
+                    VerticalLayout {
+                        padding-top: 8px;
+                        spacing: 4px;
+
+                        VerticalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 4px;
+
+                            SidebarNavRow {
+                                label: "Home";
+                                active: root.active-route == 0;
+                                icon-path: "M4 10.5 L12 4 L20 10.5 V19.5 C20 20.05 19.55 20.5 19 20.5 H14.5 V14.5 H9.5 V20.5 H5 C4.45 20.5 4 20.05 4 19.5 V10.5 Z";
+                                clicked => { root.navigate(0, ""); }
+                            }
+                            SidebarNavRow {
+                                label: "Library";
+                                active: root.active-route == 1;
+                                icon-path: "M4 6 H16 M4 11 H16 M4 16 H11 M15.5 19 V11.5 L21 10 V17.5";
+                                clicked => { root.navigate(1, ""); }
+                            }
+                            SidebarNavRow {
+                                label: "Settings";
+                                active: root.active-route == 3;
+                                icon-path: "M12 3 V5.5 M12 18.5 V21 M3 12 H5.5 M18.5 12 H21 M5.6 5.6 L7.4 7.4 M16.6 16.6 L18.4 18.4 M18.4 5.6 L16.6 7.4 M7.4 16.6 L5.6 18.4 M15.2 12 A3.2 3.2 0 1 1 8.8 12 A3.2 3.2 0 1 1 15.2 12 Z";
+                                clicked => { root.navigate(3, ""); }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+
+                        Rectangle {
+                            height: 46px;
+                            PillButton {
+                                x: 12px;
+                                y: 6px;
+                                width: parent.width - 24px;
+                                btn-height: 36px;
+                                label: "New playlist";
+                                icon-path: "M12 5 V19 M5 12 H19";
+                                clicked => {
+                                    root.new-playlist-title = "";
+                                    root.new-playlist-open = true;
+                                }
+                            }
+                        }
+
+                        ListView {
+                            vertical-stretch: 1;
+                            for pl in sidebar-playlists : Rectangle {
+                                height: 38px;
+                                Rectangle {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: 34px;
+                                    border-radius: 8px;
+                                    background: (root.active-route == 2 && root.active-playlist-id == pl.id)
+                                        ? Theme.bg-elevated
+                                        : (pl-row-touch.has-hover ? Theme.bg-hover : transparent);
+
+                                    pl-row-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.navigate(2, pl.id); }
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 6px;
+                                        spacing: 6px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: pl.title;
+                                            font-size: 13px;
+                                            font-weight: (root.active-route == 2 && root.active-playlist-id == pl.id) ? 600 : 500;
+                                            color: (root.active-route == 2 && root.active-playlist-id == pl.id) ? Theme.text-primary : Theme.text-secondary;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconButton {
+                                                size: 24px;
+                                                glyph-size: 12px;
+                                                path-data: "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5";
+                                                clicked => { root.request-delete-playlist(pl.id, pl.title); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right sidebar hairline
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        height: parent.height;
+                        background: Theme.border-subtle;
+                    }
+                }
+
+                // Route Body Container (strictly clipped to workspace bounds)
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    background: Theme.bg-black;
+
+                    // ROUTE 0: HOME (Speed Dial [max 3 pages, no header] + Most Repeated + Quick Picks)
+                    if active-route == 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+
+                        VerticalLayout {
+                            width: parent.width;
+                            padding: 28px;
+                            spacing: 28px;
+
+                            // Speed Dial (strictly NO "Speed Dial" heading; dots + chevrons when > 1 page)
+                            VerticalLayout {
+                                spacing: 10px;
+
+                                if speed-dial-total-pages > 1 : HorizontalLayout {
+                                    alignment: end;
+                                    spacing: 8px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            for p in [0, 1, 2] : Rectangle {
+                                                width: p < speed-dial-total-pages ? 6px : 0px;
+                                                height: 6px;
+                                                border-radius: 3px;
+                                                background: p == speed-dial-page ? Theme.text-primary : Theme.text-faint;
+                                            }
+                                        }
+                                    }
+                                    IconButton {
+                                        size: 28px;
+                                        glyph-size: 15px;
+                                        path-data: "M14.5 6.5 L8.5 12 L14.5 17.5";
+                                        clicked => { root.speed-dial-prev(); }
+                                    }
+                                    IconButton {
+                                        size: 28px;
+                                        glyph-size: 15px;
+                                        path-data: "M9.5 6.5 L15.5 12 L9.5 17.5";
+                                        clicked => { root.speed-dial-next(); }
+                                    }
+                                }
+
+                                // Responsive 3x3 Speed Dial Grid (rendered as up to 3 rows of 3 equal columns)
+                                VerticalLayout {
+                                    spacing: 12px;
+                                    for row-idx in [0, 1, 2] : HorizontalLayout {
+                                        spacing: 12px;
+                                        for col-idx in [0, 1, 2] : Rectangle {
+                                            horizontal-stretch: 1;
+                                            height: (row-idx * 3 + col-idx) < speed-dial-tiles.length ? 74px : 0px;
+                                            visible: (row-idx * 3 + col-idx) < speed-dial-tiles.length;
+
+                                            if (row-idx * 3 + col-idx) < speed-dial-tiles.length : Rectangle {
+                                                width: parent.width;
+                                                height: 74px;
+                                                border-radius: 10px;
+                                                background: sd-touch.has-hover ? Theme.bg-hover : Theme.bg-card;
+                                                border-width: 1px;
+                                                border-color: speed-dial-tiles[row-idx * 3 + col-idx].kind == 0 ? Theme.border-card : Theme.border-subtle;
+
+                                                sd-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.speed-dial-tile-clicked(row-idx * 3 + col-idx); }
+                                                }
+
+                                                HorizontalLayout {
+                                                    padding-left: 12px;
+                                                    padding-right: 12px;
+                                                    spacing: 12px;
+
+                                                    // Leading tile artwork / collage / dice
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        if speed-dial-tiles[row-idx * 3 + col-idx].kind == 0 : Rectangle {
+                                                            width: 50px;
+                                                            height: 50px;
+                                                            border-radius: 8px;
+                                                            background: Theme.bg-elevated;
+                                                            IconGlyph {
+                                                                x: 13px;
+                                                                y: 13px;
+                                                                size: 24px;
+                                                                stroked: true;
+                                                                tint: Theme.text-primary;
+                                                                path-data: "M7.5 4 H16.5 C18.4 4 20 5.6 20 7.5 V16.5 C20 18.4 18.4 20 16.5 20 H7.5 C5.6 20 4 18.4 4 16.5 V7.5 C4 5.6 5.6 4 7.5 4 Z M8.5 8.5 H8.6 M15.5 8.5 H15.6 M12 12 H12.1 M8.5 15.5 H8.6 M15.5 15.5 H15.6";
+                                                            }
+                                                        }
+                                                        if speed-dial-tiles[row-idx * 3 + col-idx].kind == 1 : MosaicTile {
+                                                            size: 50px;
+                                                            radius: 8px;
+                                                            c0: speed-dial-tiles[row-idx * 3 + col-idx].c0;
+                                                            has-c0: speed-dial-tiles[row-idx * 3 + col-idx].has-c0;
+                                                            c1: speed-dial-tiles[row-idx * 3 + col-idx].c1;
+                                                            has-c1: speed-dial-tiles[row-idx * 3 + col-idx].has-c1;
+                                                            c2: speed-dial-tiles[row-idx * 3 + col-idx].c2;
+                                                            has-c2: speed-dial-tiles[row-idx * 3 + col-idx].has-c2;
+                                                            c3: speed-dial-tiles[row-idx * 3 + col-idx].c3;
+                                                            has-c3: speed-dial-tiles[row-idx * 3 + col-idx].has-c3;
+                                                        }
+                                                        if speed-dial-tiles[row-idx * 3 + col-idx].kind == 2 : CoverTile {
+                                                            size: 50px;
+                                                            radius: 8px;
+                                                            img: speed-dial-tiles[row-idx * 3 + col-idx].c0;
+                                                            has-img: speed-dial-tiles[row-idx * 3 + col-idx].has-c0;
+                                                        }
+                                                    }
+
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        alignment: center;
+                                                        spacing: 2px;
+                                                        Text {
+                                                            text: speed-dial-tiles[row-idx * 3 + col-idx].title;
+                                                            font-size: 13.5px;
+                                                            font-weight: 600;
+                                                            color: Theme.text-primary;
+                                                            overflow: elide;
+                                                        }
+                                                        Text {
+                                                            text: speed-dial-tiles[row-idx * 3 + col-idx].subtitle;
+                                                            font-size: 12px;
+                                                            color: Theme.text-secondary;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+
+                                                    // Backgroundless arrow icon strictly on Playlist tiles
+                                                    if speed-dial-tiles[row-idx * 3 + col-idx].kind == 1 : VerticalLayout {
+                                                        alignment: center;
+                                                        IconGlyph {
+                                                            size: 17px;
+                                                            stroked: true;
+                                                            tint: Theme.text-secondary;
+                                                            path-data: "M9.5 6.5 L15.5 12 L9.5 17.5";
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Most repeated horizontal shelf (repeatCount >= 2)
+                            if most-repeated.length > 0 : VerticalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "Most repeated";
+                                    font-size: 19px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                }
+                                Flickable {
+                                    height: 224px;
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        for tr[idx] in most-repeated : Rectangle {
+                                            width: 176px;
+                                            height: 214px;
+                                            border-radius: 12px;
+                                            background: mr-touch.has-hover ? Theme.bg-hover : Theme.bg-card;
+                                            border-width: 1px;
+                                            border-color: Theme.border-subtle;
+
+                                            mr-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.play-most-repeated(idx); }
+                                            }
+
+                                            VerticalLayout {
+                                                padding: 12px;
+                                                spacing: 8px;
+                                                CoverTile {
+                                                    size: 152px;
+                                                    radius: 8px;
+                                                    img: tr.cover;
+                                                    has-img: tr.has-cover;
+                                                }
+                                                HorizontalLayout {
+                                                    spacing: 4px;
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        Text {
+                                                            text: tr.title;
+                                                            font-size: 13.5px;
+                                                            font-weight: 600;
+                                                            color: Theme.text-primary;
+                                                            overflow: elide;
+                                                        }
+                                                        Text {
+                                                            text: tr.plays-label;
+                                                            font-size: 11.5px;
+                                                            color: Theme.text-secondary;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                    IconButton {
+                                                        size: 26px;
+                                                        glyph-size: 15px;
+                                                        stroked: false;
+                                                        path-data: "M13.7 5.5 A1.7 1.7 0 1 1 10.3 5.5 A1.7 1.7 0 1 1 13.7 5.5 Z M13.7 12 A1.7 1.7 0 1 1 10.3 12 A1.7 1.7 0 1 1 13.7 12 Z M13.7 18.5 A1.7 1.7 0 1 1 10.3 18.5 A1.7 1.7 0 1 1 13.7 18.5 Z";
+                                                        clicked => { root.menu-most-repeated(idx); }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Quick picks 2-column compact track grid
+                            if quick-picks.length > 0 : VerticalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "Quick picks";
+                                    font-size: 19px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                }
+                                VerticalLayout {
+                                    spacing: 10px;
+                                    for r-idx in [0, 1, 2, 3] : HorizontalLayout {
+                                        spacing: 10px;
+                                        for c-idx in [0, 1] : Rectangle {
+                                            horizontal-stretch: 1;
+                                            height: (r-idx * 2 + c-idx) < quick-picks.length ? 58px : 0px;
+                                            visible: (r-idx * 2 + c-idx) < quick-picks.length;
+                                            border-radius: 8px;
+                                            background: Theme.bg-card;
+
+                                            if (r-idx * 2 + c-idx) < quick-picks.length : TrackRowView {
+                                                width: parent.width;
+                                                title: quick-picks[r-idx * 2 + c-idx].title;
+                                                subtitle: quick-picks[r-idx * 2 + c-idx].artist;
+                                                duration: quick-picks[r-idx * 2 + c-idx].duration;
+                                                cover: quick-picks[r-idx * 2 + c-idx].cover;
+                                                has-cover: quick-picks[r-idx * 2 + c-idx].has-cover;
+                                                is-downloaded: quick-picks[r-idx * 2 + c-idx].is-downloaded;
+                                                is-active: quick-picks[r-idx * 2 + c-idx].id == root.cur-track-id;
+                                                play-clicked => { root.play-quick-pick(r-idx * 2 + c-idx); }
+                                                menu-clicked => { root.menu-quick-pick(r-idx * 2 + c-idx); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ROUTE 1: LIBRARY (Playlists Grid + Virtualized All Downloaded Songs ListView)
+                    if active-route == 1 : VerticalLayout {
+                        padding: 28px;
+                        spacing: 18px;
+
+                        HorizontalLayout {
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Library";
+                                font-size: 20px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                            PillButton {
+                                label: "New playlist";
+                                icon-path: "M12 5 V19 M5 12 H19";
+                                clicked => {
+                                    root.new-playlist-title = "";
+                                    root.new-playlist-open = true;
+                                }
+                            }
+                        }
+
+                        if library-playlists.length > 0 : Flickable {
+                            height: 248px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                for pl in library-playlists : Rectangle {
+                                    width: 192px;
+                                    height: 238px;
+                                    border-radius: 12px;
+                                    background: lib-pl-touch.has-hover ? Theme.bg-hover : Theme.bg-card;
+                                    border-width: 1px;
+                                    border-color: Theme.border-subtle;
+
+                                    lib-pl-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.navigate(2, pl.id); }
+                                    }
+
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 10px;
+                                        MosaicTile {
+                                            size: 168px;
+                                            radius: 8px;
+                                            c0: pl.c0; has-c0: pl.has-c0;
+                                            c1: pl.c1; has-c1: pl.has-c1;
+                                            c2: pl.c2; has-c2: pl.has-c2;
+                                            c3: pl.c3; has-c3: pl.has-c3;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                Text {
+                                                    text: pl.title;
+                                                    font-size: 13.5px;
+                                                    font-weight: 600;
+                                                    color: Theme.text-primary;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: pl.subtitle;
+                                                    font-size: 12px;
+                                                    color: Theme.text-secondary;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            IconButton {
+                                                size: 26px;
+                                                glyph-size: 14px;
+                                                stroked: false;
+                                                path-data: "M7.5 5.2 L19 12 L7.5 18.8 Z";
+                                                clicked => { root.play-library-playlist(pl.id); }
+                                            }
+                                            IconButton {
+                                                size: 26px;
+                                                glyph-size: 13px;
+                                                path-data: "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5";
+                                                clicked => { root.request-delete-playlist(pl.id, pl.title); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "All Downloaded Songs";
+                                font-size: 18px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: downloaded-tracks.length + " songs offline";
+                                font-size: 12.5px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if downloaded-tracks.length == 0 : Rectangle {
+                            height: 68px;
+                            border-radius: 10px;
+                            background: Theme.bg-card;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            Text {
+                                x: 18px;
+                                text: "No offline songs yet. Search above and click Download from the 3-dot menu.";
+                                font-size: 13.5px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if downloaded-tracks.length > 0 : Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 12px;
+                            background: Theme.bg-card;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            clip: true;
+
+                            ListView {
+                                width: parent.width;
+                                height: parent.height;
+                                for tr[idx] in downloaded-tracks : TrackRowView {
+                                    index-label: "" + (idx + 1);
+                                    title: tr.title;
+                                    subtitle: tr.artist + " • " + tr.album;
+                                    duration: tr.duration;
+                                    cover: tr.cover;
+                                    has-cover: tr.has-cover;
+                                    is-downloaded: tr.is-downloaded;
+                                    is-active: tr.id == root.cur-track-id;
+                                    play-clicked => { root.play-downloaded-track(idx); }
+                                    menu-clicked => { root.menu-downloaded-track(idx); }
+                                }
+                            }
+                        }
+                    }
+
+                    // ROUTE 2: PLAYLIST DETAIL (Hero + Blended Pencil Drag-Reorder + Virtualized ListView)
+                    if active-route == 2 : VerticalLayout {
+                        padding: 28px;
+                        spacing: 18px;
+
+                        HorizontalLayout {
+                            spacing: 20px;
+                            MosaicTile {
+                                size: 132px;
+                                radius: 12px;
+                                c0: playlist-c0; has-c0: playlist-has-c0;
+                                c1: playlist-c1; has-c1: playlist-has-c1;
+                                c2: playlist-c2; has-c2: playlist-has-c2;
+                                c3: playlist-c3; has-c3: playlist-has-c3;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 8px;
+
+                                Text {
+                                    text: playlist-title;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: playlist-counts;
+                                    font-size: 13px;
+                                    color: Theme.text-secondary;
+                                }
+
+                                VerticalLayout {
+                                    spacing: 10px;
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            PillButton {
+                                                label: "Play";
+                                                primary: true;
+                                                icon-path: "M7.5 5.2 L19 12 L7.5 18.8 Z";
+                                                icon-stroked: false;
+                                                clicked => { root.play-playlist(false); }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            PillButton {
+                                                label: "Shuffle";
+                                                icon-path: "M16.5 4.5 H20 V8 M4 17.5 H8.5 L15.5 7.5 H20 M4 7.5 H8.5 L10.8 10.7 M13.5 14.5 L15.5 17.5 H20 M16.5 20.5 L20 17.5 L16.5 14.5";
+                                                clicked => { root.play-playlist(true); }
+                                            }
+                                        }
+                                        if playlist-missing-count > 0 : VerticalLayout {
+                                            alignment: center;
+                                            PillButton {
+                                                label: "Download (" + playlist-missing-count + ")";
+                                                icon-path: "M12 4.5 V14.5 M12 14.5 L7.8 10.3 M12 14.5 L16.2 10.3 M5 18.5 H19";
+                                                clicked => {
+                                                    root.download-popover-open = true;
+                                                    root.download-playlist-missing();
+                                                }
+                                            }
+                                        }
+                                        // Blended Pencil Edit icon button (no capsule) toggling drag-reorder
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconButton {
+                                                size: 34px;
+                                                glyph-size: 17px;
+                                                active: playlist-edit-mode;
+                                                blended: true;
+                                                icon-color: playlist-edit-mode ? Theme.active-accent : Theme.text-secondary;
+                                                path-data: "M4.5 16.5 L15.8 5.2 L18.8 8.2 L7.5 19.5 H4.5 Z";
+                                                clicked => { root.toggle-playlist-edit(); }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            PillButton {
+                                                label: "Delete";
+                                                danger: true;
+                                                clicked => { root.request-delete-playlist(root.active-playlist-id, root.playlist-title); }
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                }
+                            }
+                        }
+
+                        if playlist-tracks.length == 0 : Rectangle {
+                            height: 68px;
+                            border-radius: 10px;
+                            background: Theme.bg-card;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            Text {
+                                x: 18px;
+                                text: "This playlist is empty. Search above and click 'Add to playlist' from the 3-dot menu.";
+                                font-size: 13.5px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if playlist-tracks.length > 0 && playlist-edit-mode : Flickable {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                spacing: 2px;
+                                for tr[idx] in playlist-tracks : PlaylistReorderRow {
+                                    idx: idx;
+                                    total-count: playlist-tracks.length;
+                                    title: tr.title;
+                                    subtitle: tr.artist + " • " + tr.duration;
+                                    dropped(from, to) => { root.reorder-playlist-track(from, to); }
+                                }
+                            }
+                        }
+
+                        if playlist-tracks.length > 0 && !playlist-edit-mode : Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 12px;
+                            background: Theme.bg-card;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            clip: true;
+
+                            ListView {
+                                width: parent.width;
+                                height: parent.height;
+                                for tr[idx] in playlist-tracks : TrackRowView {
+                                    index-label: "" + (idx + 1);
+                                    title: tr.title;
+                                    subtitle: tr.artist + " • " + tr.album;
+                                    duration: tr.duration;
+                                    cover: tr.cover;
+                                    has-cover: tr.has-cover;
+                                    is-downloaded: tr.is-downloaded;
+                                    is-active: tr.id == root.cur-track-id;
+                                    play-clicked => { root.play-playlist-track(idx); }
+                                    menu-clicked => { root.menu-playlist-track(idx); }
+                                }
+                            }
+                        }
+                    }
+
+                    // ROUTE 3: SETTINGS (Clean pure black, NO Appearance section; MP3-only Bitrate)
+                    if active-route == 3 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 18px;
+
+                            Text {
+                                text: "Settings";
+                                font-size: 20px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                            }
+
+                            Rectangle {
+                                max-width: 720px;
+                                border-radius: 12px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: Theme.border-card;
+
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 14px;
+
+                                    Text {
+                                        text: "Audio & Downloads";
+                                        font-size: 15.5px;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                    }
+
+                                    // Format selector
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Text { text: "Audio Format"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                                            Text { text: "Output codec and container used when saving songs"; font-size: 12px; color: Theme.text-secondary; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            for fmt in [
+                                                { id: "mp3", label: "MP3" },
+                                                { id: "flac", label: "FLAC" },
+                                                { id: "opus", label: "Opus" },
+                                                { id: "wav", label: "WAV" },
+                                                { id: "m4a", label: "M4A" },
+                                            ] : PillButton {
+                                                btn-height: 32px;
+                                                h-pad: 11px;
+                                                label: fmt.label;
+                                                primary: settings-format == fmt.id;
+                                                clicked => { root.set-format(fmt.id); }
+                                            }
+                                        }
+                                    }
+
+                                    // MP3-ONLY Bitrate row (hidden cleanly when FLAC/Opus/WAV/M4A active)
+                                    if settings-format == "mp3" : Rectangle { height: 1px; background: Theme.border-subtle; }
+                                    if settings-format == "mp3" : HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Text { text: "MP3 Quality / Bitrate"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                                            Text { text: "Constant bitrate applied exclusively to MP3 downloads"; font-size: 12px; color: Theme.text-secondary; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            for br in ["320k", "192k", "128k"] : PillButton {
+                                                btn-height: 32px;
+                                                h-pad: 12px;
+                                                label: br;
+                                                primary: settings-bitrate == br;
+                                                clicked => { root.set-bitrate(br); }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Text { text: "Simultaneous Downloads"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                                            Text { text: "Concurrent download workers (1 to 5)"; font-size: 12px; color: Theme.text-secondary; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            for n in [1, 2, 3, 4, 5] : PillButton {
+                                                btn-height: 32px;
+                                                h-pad: 12px;
+                                                label: "" + n;
+                                                primary: settings-concurrency == n;
+                                                clicked => { root.set-concurrency(n); }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Text { text: "Save synced .lrc"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                                            Text { text: "Store synced LRC sidecar files beside downloaded songs (default ON)"; font-size: 12px; color: Theme.text-secondary; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            SwitchToggle {
+                                                checked <=> root.settings-save-lrc;
+                                                toggled(on) => { root.set-save-lrc(on); }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Text { text: "Download Folder"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                                            Text {
+                                                text: settings-download-dir;
+                                                font-size: 12px;
+                                                color: Theme.text-secondary;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            PillButton {
+                                                btn-height: 32px;
+                                                label: "Browse";
+                                                clicked => { root.pick-download-folder(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Pure-Rust In-App Updater Card
+                            Rectangle {
+                                max-width: 720px;
+                                border-radius: 12px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: Theme.border-card;
+
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 12px;
+
+                                    Text {
+                                        text: "Software Updates (v" + app-version + ")";
+                                        font-size: 15.5px;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                    }
+                                    Text {
+                                        text: update-message;
+                                        font-size: 12.5px;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+
+                                    if update-progress >= 0.0 : Rectangle {
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: #262626;
+                                        Rectangle {
+                                            x: 0px;
+                                            width: parent.width * clamp(update-progress, 0.0, 1.0);
+                                            height: parent.height;
+                                            border-radius: 3px;
+                                            background: Theme.text-primary;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        PillButton {
+                                            btn-height: 34px;
+                                            label: update-checking ? "Checking..." : "Check for Updates";
+                                            clicked => { root.check-updates(); }
+                                        }
+                                        if update-available : PillButton {
+                                            btn-height: 34px;
+                                            primary: true;
+                                            label: "Update & Restart (v" + update-new-version + ")";
+                                            clicked => { root.install-update(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Player Bar (82px high, pure black/bar surface)
+            Rectangle {
+                height: 82px;
+                background: Theme.bg-bar;
+
+                Rectangle {
+                    y: 0px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border-subtle;
+                }
+
+                SimpleSlider {
+                    x: 16px;
+                    y: -7px;
+                    width: parent.width - 32px;
+                    value: root.progress-frac;
+                    changed(f) => { root.seek-preview(f); }
+                    committed(f) => { root.seek-frac(f); }
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+
+                    // Track info -> Expand
+                    Rectangle {
+                        width: 280px;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.player-expanded = !root.player-expanded; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                CoverTile { size: 48px; radius: 6px; img: root.cur-cover; has-img: root.cur-has-cover; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.cur-track-title;
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                    color: root.cur-track-id != "" ? Theme.text-primary : Theme.text-secondary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.cur-track-artist;
+                                    font-size: 12px;
+                                    color: root.cur-track-id != "" ? Theme.text-secondary : Theme.text-faint;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+
+                    // Center Transport Controls (strictly vertically centered on one horizontal axis)
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 14px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 32px;
+                                glyph-size: 17px;
+                                active: shuffle;
+                                blended: true;
+                                icon-color: shuffle ? Theme.active-accent : Theme.text-secondary;
+                                path-data: "M16.5 4.5 H20 V8 M4 17.5 H8.5 L15.5 7.5 H20 M4 7.5 H8.5 L10.8 10.7 M13.5 14.5 L15.5 17.5 H20 M16.5 20.5 L20 17.5 L16.5 14.5";
+                                clicked => { root.toggle-shuffle(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 34px;
+                                glyph-size: 19px;
+                                stroked: false;
+                                icon-color: Theme.text-primary;
+                                path-data: "M5 5.5 H7.2 V18.5 H5 Z M18.5 6 L9.2 12 L18.5 18 Z";
+                                clicked => { root.skip-prev(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                border-radius: 20px;
+                                background: bp-touch.has-hover ? #E6E6E6 : Theme.text-primary;
+                                bp-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-play-pause(); }
+                                }
+                                IconGlyph {
+                                    x: 11px;
+                                    y: 11px;
+                                    size: 18px;
+                                    stroked: false;
+                                    tint: Theme.bg-black;
+                                    path-data: is-playing
+                                        ? "M6.5 5 H10.3 V19 H6.5 Z M13.7 5 H17.5 V19 H13.7 Z"
+                                        : "M7.5 5.2 L19 12 L7.5 18.8 Z";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 34px;
+                                glyph-size: 19px;
+                                stroked: false;
+                                icon-color: Theme.text-primary;
+                                path-data: "M16.8 5.5 H19 V18.5 H16.8 Z M5.5 6 L14.8 12 L5.5 18 Z";
+                                clicked => { root.skip-next(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 32px;
+                                glyph-size: 17px;
+                                active: repeat-mode != 0;
+                                blended: true;
+                                icon-color: repeat-mode != 0 ? Theme.active-accent : Theme.text-secondary;
+                                path-data: repeat-mode == 2
+                                    ? "M17 3.5 L20.5 7 L17 10.5 M4 11 V8.5 C4 7.4 4.9 6.5 6 6.5 H20 M7 20.5 L3.5 17 L7 13.5 M20 13 V15.5 C20 16.6 19.1 17.5 18 17.5 H4 M12 9.5 V15.5 M10.5 11 L12 9.5"
+                                    : "M17 3.5 L20.5 7 L17 10.5 M4 11 V8.5 C4 7.4 4.9 6.5 6 6.5 H20 M7 20.5 L3.5 17 L7 13.5 M20 13 V15.5 C20 16.6 19.1 17.5 18 17.5 H4";
+                                clicked => { root.cycle-repeat(); }
+                            }
+                        }
+                    }
+
+                    // Right Tools (Time, Volume, Queue, Lyrics, Expand — all centered vertically)
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: pos-label + " / " + dur-label;
+                                font-size: 11.5px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 30px;
+                                glyph-size: 17px;
+                                path-data: muted
+                                    ? "M4.5 9.5 H8.5 L13.5 5.2 V18.8 L8.5 14.5 H4.5 Z M16.5 9.5 L21 14 M21 9.5 L16.5 14"
+                                    : "M4.5 9.5 H8.5 L13.5 5.2 V18.8 L8.5 14.5 H4.5 Z M16.8 8.5 C18.1 10.2 18.1 13.8 16.8 15.5";
+                                clicked => { root.toggle-mute(); }
+                            }
+                        }
+                        VerticalLayout {
+                            width: 84px;
+                            alignment: center;
+                            SimpleSlider {
+                                value: muted ? 0.0 : volume;
+                                changed(v) => { root.set-volume(v); }
+                                committed(v) => { root.set-volume(v); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 30px;
+                                glyph-size: 17px;
+                                path-data: "M4 6.5 H16 M4 11.5 H16 M4 16.5 H11 M16 14.5 V19.5 M13.5 17 H18.5";
+                                clicked => {
+                                    root.expanded-tab = 0;
+                                    root.player-expanded = true;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 30px;
+                                glyph-size: 17px;
+                                path-data: "M4.5 6.5 H19.5 M4.5 11.5 H15.5 M4.5 16.5 H11.5 M20 16.5 A2.5 2.5 0 1 1 15 16.5 A2.5 2.5 0 1 1 20 16.5 Z";
+                                clicked => {
+                                    root.expanded-tab = 1;
+                                    root.player-expanded = true;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 30px;
+                                glyph-size: 17px;
+                                path-data: "M6.5 14.5 L12 8.5 L17.5 14.5";
+                                clicked => { root.player-expanded = !root.player-expanded; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // LAYER 2: Fullscreen Expanded Player Overlay (strictly beneath Root Top Chrome)
+        if player-expanded : ExpandedPlayerView {
+            width: parent.width;
+            height: parent.height;
+            accent-top: root.accent-top;
+            track-title: root.cur-track-title;
+            track-artist: root.cur-track-artist;
+            cover: root.cur-cover;
+            has-cover: root.cur-has-cover;
+            is-playing: root.is-playing;
+            shuffle: root.shuffle;
+            repeat-mode: root.repeat-mode;
+            progress-frac: root.progress-frac;
+            pos-label: root.pos-label;
+            dur-label: root.dur-label;
+            expanded-tab: root.expanded-tab;
+            queue: root.queue;
+            current-queue-index: root.current-queue-index;
+            lyric-rows: root.lyric-rows;
+            plain-lyrics: root.plain-lyrics;
+            has-lyrics: root.has-lyrics;
+            active-lyric-line: root.active-lyric-line;
+            active-lyric-word: root.active-lyric-word;
+            active-lyric-word-frac: root.active-lyric-word-frac;
+            lyrics-scroll-y: root.lyrics-scroll-y;
+
+            collapse => { root.player-expanded = false; }
+            toggle-play => { root.toggle-play-pause(); }
+            skip-next => { root.skip-next(); }
+            skip-prev => { root.skip-prev(); }
+            toggle-shuffle => { root.toggle-shuffle(); }
+            cycle-repeat => { root.cycle-repeat(); }
+            seek-frac(f) => { root.seek-frac(f); }
+            seek-preview(f) => { root.seek-preview(f); }
+            seek-by-ms(delta) => { root.seek-by-ms(delta); }
+            seek-to-ms(ms) => { root.seek-to-ms(ms); }
+            select-tab(t) => { root.expanded-tab = t; }
+            jump-queue(idx) => { root.jump-queue(idx); }
+        }
+
+        // LAYER 3: PERMANENT ROOT TOP CHROME BAR (ALWAYS visible above ALL routes, Search, and Expanded Player)
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 56px;
+            background: player-expanded ? transparent : Theme.bg-black;
+
+            HorizontalLayout {
+                spacing: 0px;
+
+                // Top-left 228px brand slot OR Expanded Collapse Chevron
+                Rectangle {
+                    width: 228px;
+                    background: player-expanded ? transparent : Theme.bg-sidebar;
+
+                    TouchArea {
+                        pointer-event(ev) => {
+                            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                                root.window-drag();
+                            }
+                        }
+                        double-clicked => { root.window-toggle-maximize(); }
+                    }
+
+                    if !player-expanded : HorizontalLayout {
+                        padding-left: 16px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 8px;
+                                background: Theme.bg-black;
+                                border-width: 1px;
+                                border-color: Theme.border-card;
+                                LogoMark {
+                                    x: 4px;
+                                    y: 4px;
+                                    icon-size: 20px;
+                                    tint: Theme.text-primary;
+                                }
+                            }
+                        }
+                        Text {
+                            text: "OpenTunes";
+                            font-size: 17px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if player-expanded : HorizontalLayout {
+                        padding-left: 20px;
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                size: 34px;
+                                glyph-size: 18px;
+                                path-data: "M6.5 9.5 L12 15.5 L17.5 9.5";
+                                clicked => { root.player-expanded = false; }
+                            }
+                        }
+                    }
+                }
+
+                // Header Bar right of sidebar (Search pill + Downloads trigger + PINNED Min/Max/Close)
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+
+                    // Full empty background drag area (strictly under interactive controls)
+                    TouchArea {
+                        pointer-event(ev) => {
+                            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                                root.window-drag();
+                            }
+                        }
+                        double-clicked => { root.window-toggle-maximize(); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 16px;
+                        spacing: 12px;
+
+                        // Expanded Live Type-and-Drop Search Bar (hidden only when Player Expanded)
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 240px;
+                            max-width: 600px;
+                            height: 56px;
+
+                            Rectangle {
+                                visible: !player-expanded;
+                                y: 8px;
+                                width: parent.width;
+                                height: 40px;
+                                border-radius: 20px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: search-dropdown-open || search-input.has-focus ? Theme.border-focus : Theme.border-card;
+
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconGlyph {
+                                            size: 16px;
+                                            stroked: true;
+                                            tint: Theme.text-secondary;
+                                            path-data: "M17 10.5 A6.5 6.5 0 1 1 4 10.5 A6.5 6.5 0 1 1 17 10.5 Z M15.5 15.5 L20.5 20.5";
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        clip: true;
+                                        search-input := TextInput {
+                                            x: 0px;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text <=> root.search-query;
+                                            color: Theme.text-primary;
+                                            font-size: 13.5px;
+                                            vertical-alignment: center;
+                                            edited => { root.search-changed(self.text); }
+                                            accepted => { root.search-submitted(self.text); }
+                                        }
+                                        if root.search-query == "" : Text {
+                                            x: 0px;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: "Search songs, artists, albums, or paste a music link...";
+                                            font-size: 13.5px;
+                                            color: Theme.text-faint;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    if root.search-query != "" : VerticalLayout {
+                                        alignment: center;
+                                        IconButton {
+                                            size: 24px;
+                                            glyph-size: 13px;
+                                            path-data: "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5";
+                                            clicked => {
+                                                root.search-query = "";
+                                                root.search-changed("");
+                                            }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 44px;
+                                            height: 22px;
+                                            border-radius: 5px;
+                                            background: Theme.bg-elevated;
+                                            Text {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                text: "Ctrl+K";
+                                                font-size: 11px;
+                                                font-weight: 500;
+                                                color: Theme.text-faint;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { horizontal-stretch: 1; min-width: 12px; }
+
+                        // Downloads Trigger Pill (hidden on Expanded Player / Lyrics view!) + Permanently Pinned ─ □ ✕
+                        HorizontalLayout {
+                            horizontal-stretch: 0;
+                            spacing: 10px;
+                            if !player-expanded : VerticalLayout {
+                                alignment: center;
+                                PillButton {
+                                    btn-height: 36px;
+                                    label: root.download-btn-label;
+                                    active: root.download-popover-open || root.download-active;
+                                    icon-path: "M12 4.5 V14.5 M12 14.5 L7.8 10.3 M12 14.5 L16.2 10.3 M5 18.5 H19";
+                                    clicked => { root.download-popover-open = !root.download-popover-open; }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    CaptionButton {
+                                        path-data: "M6 12 H18";
+                                        clicked => { root.window-minimize(); }
+                                    }
+                                    CaptionButton {
+                                        path-data: "M6 6 H18 V18 H6 Z";
+                                        clicked => { root.window-toggle-maximize(); }
+                                    }
+                                    CaptionButton {
+                                        is-close: true;
+                                        path-data: "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5";
+                                        clicked => { root.window-close(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !player-expanded : Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border-subtle;
+                    }
+                }
+            }
+        }
+
+        // LAYER 4: Dropdown & Modal Overlays (all anchored at y >= 56px so Top Chrome is NEVER obscured!)
+        SearchDropdownOverlay {
+            open: root.search-dropdown-open && !root.player-expanded;
+            loading: root.search-loading;
+            error-msg: root.search-error;
+            has-link-preview: root.search-has-link;
+            link-title: root.search-link-title;
+            link-subtitle: root.search-link-subtitle;
+            link-cover: root.search-link-cover;
+            has-link-cover: root.search-has-link-cover;
+            downloading-active: root.download-active;
+            results: root.search-results;
+            active-track-id: root.cur-track-id;
+            close-requested => { root.search-dropdown-open = false; }
+            download-all-link => {
+                root.download-popover-open = true;
+                root.download-all-link();
+            }
+            play-track(i) => { root.play-search-track(i); }
+            menu-track(i) => { root.menu-search-track(i); }
+        }
+
+        DownloadPopoverOverlay {
+            open: root.download-popover-open;
+            header-label: root.download-header-label;
+            completed-count: root.download-completed;
+            total-count: root.download-total;
+            failed-count: root.download-failed;
+            is-finished: root.download-finished;
+            is-paused: root.download-paused;
+            active-track-title: root.download-active-title;
+            speed-label: root.download-speed;
+            progress-frac: root.download-progress-frac;
+            tasks: root.download-tasks;
+            close-requested => { root.download-popover-open = false; }
+            pause-resume => { root.pause-resume-downloads(); }
+            cancel-all => { root.cancel-downloads(); }
+            clear-finished => { root.clear-finished-downloads(); }
+        }
+
+        TrackMenuOverlay {
+            open: root.track-menu-open;
+            track-title: root.track-menu-title;
+            track-artist: root.track-menu-artist;
+            is-downloaded: root.track-menu-downloaded;
+            in-playlist: root.track-menu-in-playlist;
+            close-requested => { root.track-menu-open = false; }
+            play-next => { root.track-menu-open = false; root.tm-play-next(); }
+            add-to-queue => { root.track-menu-open = false; root.tm-add-to-queue(); }
+            download-track => {
+                root.track-menu-open = false;
+                root.download-popover-open = true;
+                root.tm-download();
+            }
+            add-to-playlist => { root.track-menu-open = false; root.tm-add-playlist(); }
+            add-to-playlist-and-download => { root.track-menu-open = false; root.tm-add-playlist-and-dl(); }
+            remove-from-playlist => { root.track-menu-open = false; root.tm-remove-from-playlist(); }
+            delete-downloaded => { root.track-menu-open = false; root.tm-delete-downloaded(); }
+        }
+
+        PlaylistPickerModal {
+            open: root.playlist-picker-open;
+            and-download: root.playlist-picker-and-dl;
+            items: root.playlist-picker-items;
+            inline-new-title <=> root.playlist-picker-new-title;
+            close-requested => { root.playlist-picker-open = false; }
+            toggle-item(i) => { root.picker-toggle-item(i); }
+            inline-create(title) => { root.picker-inline-create(title); }
+            confirm => { root.playlist-picker-open = false; root.picker-confirm(); }
+        }
+
+        NewPlaylistModal {
+            open: root.new-playlist-open;
+            title-text <=> root.new-playlist-title;
+            close-requested => { root.new-playlist-open = false; }
+            create-requested(title) => {
+                root.new-playlist-open = false;
+                root.create-playlist(title);
+            }
+        }
+
+        DeletePlaylistModal {
+            open: root.delete-playlist-open;
+            playlist-title: root.delete-playlist-title;
+            close-requested => { root.delete-playlist-open = false; }
+            confirm-delete => {
+                root.delete-playlist-open = false;
+                root.confirm-delete-playlist();
+            }
+        }
+
+        // LAYER 5: Compact Self-Sizing Floating Toast Pill (bottom-right above player bar; zero clipping)
+        if toast-visible : Rectangle {
+            width: clamp(toast-txt.preferred-width + 28px, 140px, 360px);
+            height: 38px;
+            x: parent.width - self.width - 20px;
+            y: parent.height - 96px - self.height;
+            border-radius: 19px;
+            background: Theme.bg-elevated;
+            border-width: 1px;
+            border-color: toast-error ? Theme.status-err : Theme.border-card;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #000000B0;
+
+            toast-txt := Text {
+                x: 14px;
+                y: 0px;
+                width: parent.width - 28px;
+                height: parent.height;
+                text: toast-message;
+                font-size: 12.5px;
+                font-weight: 500;
+                color: toast-error ? Theme.status-err : Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // LAYER 6: Borderless Window Resize Edges
+        Rectangle {
+            x: 8px; y: 0px; width: parent.width - 16px; height: 4px;
+            TouchArea {
+                mouse-cursor: n-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(0); } }
+            }
+        }
+        Rectangle {
+            x: 8px; y: parent.height - 4px; width: parent.width - 16px; height: 4px;
+            TouchArea {
+                mouse-cursor: s-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(1); } }
+            }
+        }
+        Rectangle {
+            x: 0px; y: 8px; width: 4px; height: parent.height - 16px;
+            TouchArea {
+                mouse-cursor: w-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(2); } }
+            }
+        }
+        Rectangle {
+            x: parent.width - 4px; y: 8px; width: 4px; height: parent.height - 16px;
+            TouchArea {
+                mouse-cursor: e-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(3); } }
+            }
+        }
+        Rectangle {
+            x: 0px; y: 0px; width: 8px; height: 8px;
+            TouchArea {
+                mouse-cursor: nw-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(4); } }
+            }
+        }
+        Rectangle {
+            x: parent.width - 8px; y: 0px; width: 8px; height: 8px;
+            TouchArea {
+                mouse-cursor: ne-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(5); } }
+            }
+        }
+        Rectangle {
+            x: 0px; y: parent.height - 8px; width: 8px; height: 8px;
+            TouchArea {
+                mouse-cursor: sw-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(6); } }
+            }
+        }
+        Rectangle {
+            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
+            TouchArea {
+                mouse-cursor: se-resize;
+                pointer-event(ev) => { if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.window-resize(7); } }
+            }
+        }
+    }
+}

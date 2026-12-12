@@ -1,0 +1,795 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, TrackItem, DownloadTaskItem, PickerPlaylistItem } from "types.slint";
+import { CoverTile, IconButton, IconGlyph, PillButton, TrackRowView } from "components.slint";
+
+export component SearchDropdownOverlay inherits Rectangle {
+    in property <bool> open: false;
+    in property <bool> loading: false;
+    in property <string> error-msg: "";
+    in property <bool> has-link-preview: false;
+    in property <string> link-title: "";
+    in property <string> link-subtitle: "";
+    in property <image> link-cover;
+    in property <bool> has-link-cover: false;
+    in property <bool> downloading-active: false;
+    in property <[TrackItem]> results: [];
+    in property <string> active-track-id: "";
+
+    callback close-requested;
+    callback download-all-link;
+    callback play-track(int);
+    callback menu-track(int);
+
+    if open : Rectangle {
+        x: 0px;
+        y: 56px;
+        width: parent.width;
+        height: parent.height - 56px;
+        background: transparent;
+
+        TouchArea {
+            clicked => { root.close-requested(); }
+        }
+
+        Rectangle {
+            x: clamp(248px, 16px, parent.width - self.width - 16px);
+            y: 2px;
+            width: clamp(600px, 320px, parent.width - 268px);
+            height: min(parent.height - 96px, search-card-col.preferred-height);
+            clip: true;
+            background: Theme.bg-card;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: Theme.border-card;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #000000B8;
+
+            // Swallow clicks inside the dropdown card
+            TouchArea {}
+
+            search-card-col := VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                if loading : Rectangle {
+                    height: 52px;
+                    Text {
+                        x: 10px;
+                        y: 0px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: "Searching catalog...";
+                        font-size: 13.5px;
+                        font-weight: 500;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if !loading && error-msg != "" : Rectangle {
+                    height: 52px;
+                    Text {
+                        x: 10px;
+                        y: 0px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: error-msg;
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: Theme.status-err;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if !loading && error-msg == "" && has-link-preview : Rectangle {
+                    height: 76px;
+                    border-radius: 10px;
+                    background: Theme.bg-elevated;
+
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            CoverTile { size: 54px; radius: 8px; img: link-cover; has-img: has-link-cover; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: link-title;
+                                font-size: 14.5px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: link-subtitle;
+                                font-size: 12.5px;
+                                font-weight: 400;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            PillButton {
+                                label: downloading-active ? "Downloading..." : "Download All";
+                                primary: true;
+                                clicked => { root.download-all-link(); }
+                            }
+                        }
+                    }
+                }
+
+                if !loading && error-msg == "" && !has-link-preview && results.length == 0 : Rectangle {
+                    height: 52px;
+                    Text {
+                        x: 10px;
+                        y: 0px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: "No matching songs found. Try a different title or artist.";
+                        font-size: 13px;
+                        font-weight: 400;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if !loading && error-msg == "" && results.length > 0 : ListView {
+                    height: clamp(results.length * 58px + 4px, 58px, has-link-preview ? 310px : 400px);
+                    for item[idx] in results : TrackRowView {
+                        title: item.title;
+                        subtitle: item.artist;
+                        duration: item.duration;
+                        cover: item.cover;
+                        has-cover: item.has-cover;
+                        is-downloaded: item.is-downloaded;
+                        is-active: item.id == active-track-id;
+                        play-clicked => { root.play-track(idx); }
+                        menu-clicked => { root.menu-track(idx); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DownloadPopoverOverlay inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> header-label: "Downloads";
+    in property <int> completed-count: 0;
+    in property <int> total-count: 0;
+    in property <int> failed-count: 0;
+    in property <bool> is-finished: true;
+    in property <bool> is-paused: false;
+    in property <string> active-track-title: "";
+    in property <string> speed-label: "0.0 MB/s";
+    in property <float> progress-frac: 0.0;
+    in property <[DownloadTaskItem]> tasks: [];
+
+    callback close-requested;
+    callback pause-resume;
+    callback cancel-all;
+    callback clear-finished;
+
+    if open : Rectangle {
+        x: 0px;
+        y: 56px;
+        width: parent.width;
+        height: parent.height - 56px;
+        background: transparent;
+
+        TouchArea {
+            clicked => { root.close-requested(); }
+        }
+
+        Rectangle {
+            x: max(16px, parent.width - 392px);
+            y: 6px;
+            width: 372px;
+            height: min(parent.height - 150px, dl-card-col.preferred-height);
+            clip: true;
+            border-radius: 14px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-card;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #000000CC;
+
+            TouchArea {}
+
+            dl-card-col := VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: header-label;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: (failed-count > 0 && completed-count == 0 && is-finished) ? Theme.status-err : Theme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: completed-count + " / " + total-count;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                    IconButton {
+                        size: 24px;
+                        glyph-size: 13px;
+                        path-data: "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5";
+                        clicked => { root.close-requested(); }
+                    }
+                }
+
+                if tasks.length == 0 : Text {
+                    text: "No active downloads. Use the 3-dot menu on any song or paste a playlist link.";
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+
+                if tasks.length > 0 : VerticalLayout {
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: active-track-title != "" ? active-track-title : header-label;
+                            font-size: 12.5px;
+                            font-weight: 500;
+                            color: Theme.text-primary;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: speed-label;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Smooth progress bar
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: #262626;
+                                Rectangle {
+                                    x: 0px;
+                                    width: parent.width * clamp(progress-frac, 0.0, 1.0);
+                                    height: parent.height;
+                                    border-radius: 3px;
+                                    background: Theme.text-primary;
+                                }
+                            }
+                        }
+                        Text {
+                            text: Math.round(clamp(progress-frac, 0.0, 1.0) * 100) + "%";
+                            font-size: 11.5px;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Strictly dead-center buttons (text-only Clear without bin icon on completion)
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        if !is-finished : PillButton {
+                            btn-height: 30px;
+                            label: is-paused ? "Resume" : "Pause";
+                            clicked => { root.pause-resume(); }
+                        }
+                        if !is-finished : PillButton {
+                            btn-height: 30px;
+                            label: "Cancel";
+                            clicked => { root.cancel-all(); }
+                        }
+                        if is-finished : PillButton {
+                            btn-height: 30px;
+                            label: "Clear";
+                            clicked => { root.clear-finished(); }
+                        }
+                    }
+
+                    ListView {
+                        height: clamp(tasks.length * 46px + 2px, 46px, 186px);
+                        for t in tasks : Rectangle {
+                            height: 44px;
+                            Rectangle {
+                                width: parent.width;
+                                height: 40px;
+                                border-radius: 6px;
+                                background: Theme.bg-elevated;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        Text {
+                                            text: t.title;
+                                            font-size: 12.5px;
+                                            font-weight: 500;
+                                            color: Theme.text-primary;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: t.artist;
+                                            font-size: 11px;
+                                            color: Theme.text-faint;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    Text {
+                                        text: t.status-text;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        color: t.status-kind == 1 ? Theme.status-ok : (t.status-kind == 2 ? Theme.status-warn : (t.status-kind == 3 ? Theme.status-err : Theme.text-secondary));
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component MenuActionRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.bg-hover : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        x: 10px;
+        y: 0px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: label;
+        font-size: 13px;
+        font-weight: 500;
+        color: danger ? Theme.status-err : Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component TrackMenuOverlay inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> track-title: "";
+    in property <string> track-artist: "";
+    in property <bool> is-downloaded: false;
+    in property <bool> in-playlist: false;
+
+    callback close-requested;
+    callback play-next;
+    callback add-to-queue;
+    callback download-track;
+    callback add-to-playlist;
+    callback add-to-playlist-and-download;
+    callback remove-from-playlist;
+    callback delete-downloaded;
+
+    if open : Rectangle {
+        x: 0px;
+        y: 56px;
+        width: parent.width;
+        height: parent.height - 56px;
+        background: #00000080;
+
+        TouchArea { clicked => { root.close-requested(); } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 272px;
+            height: min(parent.height - 48px, tm-col.preferred-height);
+            clip: true;
+            border-radius: 12px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-card;
+            drop-shadow-blur: 28px;
+            drop-shadow-color: #000000CC;
+
+            TouchArea {}
+
+            tm-col := VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 2px;
+                    Text {
+                        text: track-title;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: track-artist;
+                        font-size: 11.5px;
+                        color: Theme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                if in-playlist : MenuActionRow {
+                    label: "Play next";
+                    clicked => { root.play-next(); }
+                }
+                if in-playlist : MenuActionRow {
+                    label: "Add to queue";
+                    clicked => { root.add-to-queue(); }
+                }
+                if !is-downloaded : MenuActionRow {
+                    label: "Download";
+                    clicked => { root.download-track(); }
+                }
+                MenuActionRow {
+                    label: "Add to playlist";
+                    clicked => { root.add-to-playlist(); }
+                }
+                if !in-playlist : MenuActionRow {
+                    label: "Add to playlist & download";
+                    clicked => { root.add-to-playlist-and-download(); }
+                }
+                if in-playlist : MenuActionRow {
+                    label: "Remove from playlist";
+                    danger: true;
+                    clicked => { root.remove-from-playlist(); }
+                }
+                if is-downloaded : MenuActionRow {
+                    label: "Delete downloaded file";
+                    danger: true;
+                    clicked => { root.delete-downloaded(); }
+                }
+            }
+        }
+    }
+}
+
+export component PlaylistPickerModal inherits Rectangle {
+    in property <bool> open: false;
+    in property <bool> and-download: false;
+    in property <[PickerPlaylistItem]> items: [];
+    in-out property <string> inline-new-title: "";
+
+    callback close-requested;
+    callback toggle-item(int);
+    callback inline-create(string);
+    callback confirm;
+
+    if open : Rectangle {
+        x: 0px;
+        y: 56px;
+        width: parent.width;
+        height: parent.height - 56px;
+        background: #00000090;
+
+        TouchArea { clicked => { root.close-requested(); } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 416px;
+            height: min(parent.height - 48px, picker-col.preferred-height);
+            clip: true;
+            border-radius: 14px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-card;
+            drop-shadow-blur: 32px;
+            drop-shadow-color: #000000CC;
+
+            TouchArea {}
+
+            picker-col := VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: and-download ? "Add to playlist & download" : "Add to playlist";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                    }
+                    IconButton {
+                        size: 26px;
+                        glyph-size: 14px;
+                        path-data: "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5";
+                        clicked => { root.close-requested(); }
+                    }
+                }
+
+                // Inline "+ Create new playlist" inside Picker
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: picker-input.has-focus ? Theme.border-focus : Theme.border-card;
+
+                        picker-input := TextInput {
+                            x: 10px;
+                            y: 0px;
+                            width: parent.width - 20px;
+                            height: parent.height;
+                            text <=> root.inline-new-title;
+                            color: Theme.text-primary;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            accepted => {
+                                root.inline-create(root.inline-new-title);
+                            }
+                        }
+                        if root.inline-new-title == "" : Text {
+                            x: 10px;
+                            text: "+ Create new playlist...";
+                            font-size: 13px;
+                            color: Theme.text-faint;
+                            vertical-alignment: center;
+                        }
+                    }
+                    PillButton {
+                        btn-height: 36px;
+                        label: "+ Create";
+                        clicked => { root.inline-create(root.inline-new-title); }
+                    }
+                }
+
+                if items.length == 0 : Text {
+                    text: and-download ? "No playlists yet. Create one above, or confirm to save to All Downloaded Songs." : "Create a playlist above first.";
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+
+                if items.length > 0 : ListView {
+                    height: clamp(items.length * 40px, 40px, 200px);
+                    for pl[idx] in items : Rectangle {
+                        height: 40px;
+                        Rectangle {
+                            width: parent.width;
+                            height: 36px;
+                            border-radius: 8px;
+                            background: pick-touch.has-hover ? Theme.bg-hover : transparent;
+                            pick-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-item(idx); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 18px;
+                                        height: 18px;
+                                        border-radius: 4px;
+                                        background: pl.selected ? Theme.text-primary : Theme.bg-elevated;
+                                        border-width: 1px;
+                                        border-color: pl.selected ? Theme.text-primary : Theme.border-card;
+                                        if pl.selected : IconGlyph {
+                                            x: 3px;
+                                            y: 3px;
+                                            size: 12px;
+                                            stroked: true;
+                                            tint: Theme.bg-black;
+                                            path-data: "M5 12.5 L9.8 17.2 L19 7.8";
+                                        }
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: pl.title;
+                                    font-size: 13.5px;
+                                    font-weight: 500;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    PillButton { label: "Cancel"; clicked => { root.close-requested(); } }
+                    PillButton {
+                        label: and-download ? "Add & Download" : "Add to Playlist";
+                        primary: true;
+                        clicked => { root.confirm(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component NewPlaylistModal inherits Rectangle {
+    in property <bool> open: false;
+    in-out property <string> title-text: "";
+
+    callback close-requested;
+    callback create-requested(string);
+
+    if open : Rectangle {
+        x: 0px;
+        y: 56px;
+        width: parent.width;
+        height: parent.height - 56px;
+        background: #00000090;
+
+        TouchArea { clicked => { root.close-requested(); } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 380px;
+            height: min(parent.height - 48px, newpl-col.preferred-height);
+            clip: true;
+            border-radius: 14px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-card;
+
+            TouchArea {}
+
+            newpl-col := VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text {
+                    text: "New playlist";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Rectangle {
+                    height: 38px;
+                    border-radius: 8px;
+                    background: Theme.bg-elevated;
+                    border-width: 1px;
+                    border-color: newpl-input.has-focus ? Theme.border-focus : Theme.border-card;
+                    newpl-input := TextInput {
+                        x: 10px;
+                        y: 0px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text <=> root.title-text;
+                        color: Theme.text-primary;
+                        font-size: 13.5px;
+                        vertical-alignment: center;
+                        accepted => { root.create-requested(root.title-text); }
+                    }
+                    if root.title-text == "" : Text {
+                        x: 10px;
+                        text: "Playlist name...";
+                        font-size: 13.5px;
+                        color: Theme.text-faint;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    PillButton { label: "Cancel"; clicked => { root.close-requested(); } }
+                    PillButton {
+                        label: "Create";
+                        primary: true;
+                        clicked => { root.create-requested(root.title-text); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DeletePlaylistModal inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> playlist-title: "";
+
+    callback close-requested;
+    callback confirm-delete;
+
+    if open : Rectangle {
+        x: 0px;
+        y: 56px;
+        width: parent.width;
+        height: parent.height - 56px;
+        background: #00000090;
+
+        TouchArea { clicked => { root.close-requested(); } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 400px;
+            height: min(parent.height - 48px, delpl-col.preferred-height);
+            clip: true;
+            border-radius: 14px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-card;
+
+            TouchArea {}
+
+            delpl-col := VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text {
+                    text: "Delete playlist?";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: "Delete '" + playlist-title + "'? Audio files and .lrc lyrics unique to this playlist will also be removed; shared tracks stay intact.";
+                    font-size: 13px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    PillButton { label: "Cancel"; clicked => { root.close-requested(); } }
+                    PillButton {
+                        label: "Delete";
+                        danger: true;
+                        clicked => { root.confirm-delete(); }
+                    }
+                }
+            }
+        }
+    }
+}

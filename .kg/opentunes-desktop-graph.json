@@ -1,0 +1,1679 @@
+{
+  "schema_version": 1,
+  "project": "opentunes-desktop",
+  "phase": "phase-4-final-polish-verified",
+  "constraints": [
+    {
+      "id": "Constraint:ImmutableIdentity",
+      "rule": "Lock identifier=com.opentunes.desktop, productName=OpenTunes, installMode=currentUser, upgradeGuid=8F4B9A2E-7C31-4D8E-9A5B-2C6F1E8D4B01 forever"
+    },
+    {
+      "id": "Constraint:SizeBudget",
+      "rule": "Packaged Windows NSIS installer < 100 MB (target < 25 MB), installed disk < 50 MB, idle RAM ~30-60 MB"
+    },
+    {
+      "id": "Constraint:CleanRoomRule",
+      "rule": "Zero occurrences of third-party streaming platform brand names or external downloader CLI tool names inside desktop/"
+    },
+    {
+      "id": "Constraint:ZeroHeavyDeps",
+      "rule": "Pure-CPU Slint UI (renderer-software + backend-winit + zero GPU/wgpu/Skia/WebView/Node) + mimalloc + pure-Rust audio/download pipeline (symphonia, mousiki, rusty_mp3, flacenc, lofty, hound, ogg); zero external CLI tools or Python runtime."
+    },
+    {
+      "id": "Constraint:StrictIsolation",
+      "rule": "100% of changes contained in desktop/ and optional .github/workflows/desktop-release.yml; zero edits to mobile or legacy Python core"
+    },
+    {
+      "id": "Constraint:SchemaForwardCompatibility",
+      "rule": "SQLite WAL with versioned PRAGMA user_version migration runner preserving playlists, tracks, stats, and settings across updates"
+    }
+  ],
+  "desktop_modules": [
+    {
+      "id": "DesktopModule:opentunes-model",
+      "crate": "desktop/crates/opentunes-model",
+      "owner": "coordinator"
+    },
+    {
+      "id": "DesktopModule:opentunes-audio",
+      "crate": "desktop/crates/opentunes-audio",
+      "owner": "subagent-1"
+    },
+    {
+      "id": "DesktopModule:opentunes-download",
+      "crate": "desktop/crates/opentunes-download",
+      "owner": "subagent-2"
+    },
+    {
+      "id": "DesktopModule:opentunes-library",
+      "crate": "desktop/crates/opentunes-library",
+      "owner": "subagent-3"
+    },
+    {
+      "id": "DesktopModule:desktop-ui",
+      "crate": "desktop/crates/opentunes-app",
+      "owner": "subagent-4"
+    },
+    {
+      "id": "DesktopModule:installer-and-updater",
+      "crate": "desktop/crates/opentunes-installer + desktop/crates/opentunes-app + desktop/installer/opentunes.nsi",
+      "owner": "single-agent"
+    }
+  ],
+  "mobile_features": [
+    {
+      "id": "MobileFeature:InstantLiveStreaming",
+      "title": "Search/click song row starts instant ad-free live audio playback without waiting for download",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:OfflineFirstPlayback",
+      "title": "Transparently prefer local offline file before remote stream resolution",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:Http2ConnectionPoolingAndWarmup",
+      "title": "Persistent HTTP/2 connection pool + startup resolver warm-up + visitor token cache",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:ExpiryAwareLruStreamCache",
+      "title": "128-entry LRU stream URL cache with 5-min expiry safety margin and generation guard",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:ClientProfileFailoverCooldown",
+      "title": "Rotating provider client profiles with 5-min cooldown stand-down and preferred-client pinning",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:ProgressiveRangeStreaming",
+      "title": "Progressive HTTP range-buffered streaming reader with instant seek and proactive next-track pre-warm",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:PureRustAudioDecoderAndSmtc",
+      "title": "Pure-Rust multi-codec decoding (AAC/MP3/FLAC/M4A/Vorbis/WAV/WebM/Opus) + OS SMTC/MPRIS media keys",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:ShuffleHistoryAndQueueReducer",
+      "title": "Deterministic shuffle forward/backward history session + Play Next / Add to Queue / Move / Remove",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:PlaybackClockAnchor60To144Hz",
+      "title": "High-precision playback clock anchor interpolating position smoothly at 60-144Hz+",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:ConfigurableHttpAndOpenCatalog",
+      "title": "Brand-neutral MediaProvider + ExternalUrlParser + ConfigurableHttpProvider + OpenCatalogProvider",
+      "module": "DesktopModule:opentunes-audio"
+    },
+    {
+      "id": "MobileFeature:ConcurrentDownloadManager",
+      "title": "1-5 customizable simultaneous downloads with chunked range download, retry, and rate limiting",
+      "module": "DesktopModule:opentunes-download"
+    },
+    {
+      "id": "MobileFeature:PureRustTaggingAndArt",
+      "title": "Pure-Rust metadata + high-res cover art embedding (MP3/FLAC/M4A/Opus/WAV) with zero external tools",
+      "module": "DesktopModule:opentunes-download"
+    },
+    {
+      "id": "MobileFeature:SyncedLyricsAndEnhancedLrc",
+      "title": "Lyrics provider + LRC/Enhanced LRC parser + weighted word-timing generator + save_lrc default true",
+      "module": "DesktopModule:opentunes-download"
+    },
+    {
+      "id": "MobileFeature:CompactDownloadProgressAggregator",
+      "title": "Sticky active song title, EMA smoothed speed, weighted batch progress, Pause/Resume/Cancel/Clear state",
+      "module": "DesktopModule:opentunes-download"
+    },
+    {
+      "id": "MobileFeature:ThrottledDownloadNotifications",
+      "title": "Single persistent desktop notification updated <= every ~600-650ms + immediate transitions",
+      "module": "DesktopModule:opentunes-download"
+    },
+    {
+      "id": "MobileFeature:DownloadSkipAndLrcBackfill",
+      "title": "Skip already-downloaded tracks cleanly while backfilling missing .lrc sidecar files",
+      "module": "DesktopModule:opentunes-download"
+    },
+    {
+      "id": "MobileFeature:SqliteWalVersionedSchema",
+      "title": "SQLite WAL storage with PRAGMA user_version migrations for tracks, playlists, order, stats, settings",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:PlaylistCreateRenameAndPicker",
+      "title": "Create playlist from sidebar, Library, and inline inside Playlist Picker with duplicate validation",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:SafePlaylistAndTrackDeletion",
+      "title": "Delete playlist and/or track including audio + .lrc with shared-track protection and orphan cleanup",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:PlaylistReorderPersistence",
+      "title": "Persistent drag-to-reorder rank per playlist synced to SQLite and active playback queue",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:SpeedDialPlanner",
+      "title": "Speed Dial max 3 pages (<=27 tiles), top-left multi-playlist tiles, bottom-right Random Dice tile",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:MostRepeatedTracker",
+      "title": "Most Repeated shelf persisting play counts and filtering repeat_count >= 2 sorted highest-first",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:NonDownloadedVsDownloadedState",
+      "title": "Track non-downloaded remote playlist entries vs local downloaded tracks with seamless offline upgrade",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:LegacyCliAndBatchParity",
+      "title": "CLI flags (--search, --format, --quality, --output, --lrc, --batch, --check, --version) + sequential naming",
+      "module": "DesktopModule:opentunes-library"
+    },
+    {
+      "id": "MobileFeature:DesktopShellAndSidebar",
+      "title": "Left navigation sidebar (Home, Search/Download, Library/All Downloaded Songs, + New Playlist, playlists, Settings; NO Quick Mix)",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:SearchRowMenuAndPlaylistImport",
+      "title": "Search rows with 3-dot-only menu (Download / Add to playlist / Add to playlist & download), tap-to-stream, playlist URL import without empty-search error",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:CompactDownloadPopoverUi",
+      "title": "Currently Downloading / Finished Downloading popover with sticky track, tabular speed, centered Pause/Resume/Cancel/Clear (no Clear bin icon)",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:UnifiedVirtualizedListsAndEditDrag",
+      "title": "Unified continuous virtualized song list, pencil icon edit mode with smooth drag-and-drop reorder (no up/down arrows), icon-only active shuffle",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:HomeSpeedDialAndMostRepeatedUi",
+      "title": "No Speed Dial header text, max 3 pages, unboxed playlist arrow opening playlist only, clean song tiles, Random Dice, Most Repeated shelf",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:SeamFreeLiquidGlassPlayerCapsule",
+      "title": "Floating pill bottom player bar with zero-seam perimeter-only Liquid Glass, controls, scrub bar, volume, Up Next/Lyrics/Expand",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:DynamicAtmosphericGradients",
+      "title": "Luminance-clamped multi-stop dynamic background gradients extracted from cover art + crisp OpenTunes heading + SVG logo",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:BlendedUpNextAndWordSyncedLyrics",
+      "title": "Seamless gradient-blended Up Next (current docked top, no song count) and 60-144Hz GPU left-to-right word-synced Lyrics with click-to-seek",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:CoverGesturesAndDesktopShortcuts",
+      "title": "Double-click cover +/-10s seek, horizontal swipe skip (Shuffle-safe), and Space/Arrows/Ctrl+Arrows/Ctrl+K/L/Q/M shortcuts",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:MinimalSettingsAndSingleLaunch",
+      "title": "Minimal Settings (concurrency 1-5, native folder picker, MP3-only quality selector, Save synced .lrc ON, Check for Updates; NO Appearance section)",
+      "module": "DesktopModule:desktop-ui"
+    },
+    {
+      "id": "MobileFeature:ImmutableIdentityAndUpgradeGuard",
+      "title": "Locked com.opentunes.desktop, OpenTunes, currentUser NSIS, Upgrade GUID, and automated drift test",
+      "module": "DesktopModule:installer-and-updater"
+    },
+    {
+      "id": "MobileFeature:NsisExeBundlerAndBranding",
+      "title": "Windows NSIS .exe installer under 100 MB branded with OpenTunes icons and silent /S upgrade",
+      "module": "DesktopModule:installer-and-updater"
+    },
+    {
+      "id": "MobileFeature:InAppAutoUpdaterAndReleaseWorkflow",
+      "title": "Pure-Rust GitHub Releases latest.json + Minisign/SHA-256 verification, passive /S install, Settings update UI, and .github/workflows/desktop-release.yml",
+      "module": "DesktopModule:installer-and-updater"
+    }
+  ],
+  "edges": [
+    {
+      "from": "MobileFeature:InstantLiveStreaming",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:OfflineFirstPlayback",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:Http2ConnectionPoolingAndWarmup",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:ExpiryAwareLruStreamCache",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:ClientProfileFailoverCooldown",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:ProgressiveRangeStreaming",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:PureRustAudioDecoderAndSmtc",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:ShuffleHistoryAndQueueReducer",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:PlaybackClockAnchor60To144Hz",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:ConfigurableHttpAndOpenCatalog",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-audio"
+    },
+    {
+      "from": "MobileFeature:ConcurrentDownloadManager",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-download"
+    },
+    {
+      "from": "MobileFeature:PureRustTaggingAndArt",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-download"
+    },
+    {
+      "from": "MobileFeature:SyncedLyricsAndEnhancedLrc",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-download"
+    },
+    {
+      "from": "MobileFeature:CompactDownloadProgressAggregator",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-download"
+    },
+    {
+      "from": "MobileFeature:ThrottledDownloadNotifications",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-download"
+    },
+    {
+      "from": "MobileFeature:DownloadSkipAndLrcBackfill",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-download"
+    },
+    {
+      "from": "MobileFeature:SqliteWalVersionedSchema",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:PlaylistCreateRenameAndPicker",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:SafePlaylistAndTrackDeletion",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:PlaylistReorderPersistence",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:SpeedDialPlanner",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:MostRepeatedTracker",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:NonDownloadedVsDownloadedState",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:LegacyCliAndBatchParity",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:opentunes-library"
+    },
+    {
+      "from": "MobileFeature:DesktopShellAndSidebar",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:SearchRowMenuAndPlaylistImport",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:CompactDownloadPopoverUi",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:UnifiedVirtualizedListsAndEditDrag",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:HomeSpeedDialAndMostRepeatedUi",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:SeamFreeLiquidGlassPlayerCapsule",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:DynamicAtmosphericGradients",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:BlendedUpNextAndWordSyncedLyrics",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:CoverGesturesAndDesktopShortcuts",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:MinimalSettingsAndSingleLaunch",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:desktop-ui"
+    },
+    {
+      "from": "MobileFeature:ImmutableIdentityAndUpgradeGuard",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:installer-and-updater"
+    },
+    {
+      "from": "MobileFeature:NsisExeBundlerAndBranding",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:installer-and-updater"
+    },
+    {
+      "from": "MobileFeature:InAppAutoUpdaterAndReleaseWorkflow",
+      "rel": "REQUIRES_PARITY_IN",
+      "to": "DesktopModule:installer-and-updater"
+    },
+    {
+      "from": "DesktopModule:opentunes-audio",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:ZeroHeavyDeps"
+    },
+    {
+      "from": "DesktopModule:opentunes-audio",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:CleanRoomRule"
+    },
+    {
+      "from": "DesktopModule:opentunes-download",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:ZeroHeavyDeps"
+    },
+    {
+      "from": "DesktopModule:opentunes-download",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:CleanRoomRule"
+    },
+    {
+      "from": "DesktopModule:opentunes-library",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:SchemaForwardCompatibility"
+    },
+    {
+      "from": "DesktopModule:opentunes-library",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:CleanRoomRule"
+    },
+    {
+      "from": "DesktopModule:desktop-ui",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:CleanRoomRule"
+    },
+    {
+      "from": "DesktopModule:installer-and-updater",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:ImmutableIdentity"
+    },
+    {
+      "from": "DesktopModule:installer-and-updater",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:SizeBudget"
+    },
+    {
+      "from": "DesktopModule:installer-and-updater",
+      "rel": "CONSTRAINED_BY",
+      "to": "Constraint:CleanRoomRule"
+    },
+    {
+      "from": "Impl:opentunes-audio:client_policy",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ClientProfileFailoverCooldown"
+    },
+    {
+      "from": "Impl:opentunes-audio:http_pool",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:Http2ConnectionPoolingAndWarmup"
+    },
+    {
+      "from": "Impl:opentunes-audio:stream_cache",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ExpiryAwareLruStreamCache"
+    },
+    {
+      "from": "Impl:opentunes-audio:url_parser",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ConfigurableHttpAndOpenCatalog"
+    },
+    {
+      "from": "Impl:opentunes-audio:matcher",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ConfigurableHttpAndOpenCatalog"
+    },
+    {
+      "from": "Impl:opentunes-audio:providers",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ConfigurableHttpAndOpenCatalog"
+    },
+    {
+      "from": "Impl:opentunes-audio:range_reader",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ProgressiveRangeStreaming"
+    },
+    {
+      "from": "Impl:opentunes-audio:decoder",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PureRustAudioDecoderAndSmtc"
+    },
+    {
+      "from": "Impl:opentunes-audio:smtc",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PureRustAudioDecoderAndSmtc"
+    },
+    {
+      "from": "Impl:opentunes-audio:shuffle",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ShuffleHistoryAndQueueReducer"
+    },
+    {
+      "from": "Impl:opentunes-audio:engine",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:InstantLiveStreaming"
+    },
+    {
+      "from": "Impl:opentunes-audio:engine",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:OfflineFirstPlayback"
+    },
+    {
+      "from": "Impl:opentunes-audio:engine",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PlaybackClockAnchor60To144Hz"
+    },
+    {
+      "from": "MobileFeature:ClientProfileFailoverCooldown",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:client_policy"
+    },
+    {
+      "from": "MobileFeature:Http2ConnectionPoolingAndWarmup",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:http_pool"
+    },
+    {
+      "from": "MobileFeature:ExpiryAwareLruStreamCache",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:stream_cache"
+    },
+    {
+      "from": "MobileFeature:ConfigurableHttpAndOpenCatalog",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:url_parser"
+    },
+    {
+      "from": "MobileFeature:ConfigurableHttpAndOpenCatalog",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:matcher"
+    },
+    {
+      "from": "MobileFeature:ConfigurableHttpAndOpenCatalog",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:providers"
+    },
+    {
+      "from": "MobileFeature:ProgressiveRangeStreaming",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:range_reader"
+    },
+    {
+      "from": "MobileFeature:PureRustAudioDecoderAndSmtc",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:decoder"
+    },
+    {
+      "from": "MobileFeature:PureRustAudioDecoderAndSmtc",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:smtc"
+    },
+    {
+      "from": "MobileFeature:ShuffleHistoryAndQueueReducer",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:shuffle"
+    },
+    {
+      "from": "MobileFeature:InstantLiveStreaming",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:engine"
+    },
+    {
+      "from": "MobileFeature:OfflineFirstPlayback",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:engine"
+    },
+    {
+      "from": "MobileFeature:PlaybackClockAnchor60To144Hz",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:engine"
+    },
+    {
+      "from": "Impl:LrcParserAndWordTimings",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SyncedLyricsAndEnhancedLrc"
+    },
+    {
+      "from": "Impl:LrclibLyricsProviderAndCascade",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SyncedLyricsAndEnhancedLrc"
+    },
+    {
+      "from": "Impl:PureRustAudioPipeline",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PureRustTaggingAndArt"
+    },
+    {
+      "from": "Impl:DownloadProgressAggregator",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:CompactDownloadProgressAggregator"
+    },
+    {
+      "from": "Impl:DownloadNotificationCoordinator",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ThrottledDownloadNotifications"
+    },
+    {
+      "from": "Impl:ConcurrentDownloadManager",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ConcurrentDownloadManager"
+    },
+    {
+      "from": "Impl:ConcurrentDownloadManager",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PureRustTaggingAndArt"
+    },
+    {
+      "from": "Impl:ConcurrentDownloadManager",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SyncedLyricsAndEnhancedLrc"
+    },
+    {
+      "from": "Impl:ConcurrentDownloadManager",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:DownloadSkipAndLrcBackfill"
+    },
+    {
+      "from": "MobileFeature:SyncedLyricsAndEnhancedLrc",
+      "rel": "TESTED_BY",
+      "to": "Test:LrcParserAndWordTimings"
+    },
+    {
+      "from": "MobileFeature:SyncedLyricsAndEnhancedLrc",
+      "rel": "TESTED_BY",
+      "to": "Test:LrclibLyricsProviderAndCascade"
+    },
+    {
+      "from": "MobileFeature:PureRustTaggingAndArt",
+      "rel": "TESTED_BY",
+      "to": "Test:PureRustAudioPipeline"
+    },
+    {
+      "from": "MobileFeature:CompactDownloadProgressAggregator",
+      "rel": "TESTED_BY",
+      "to": "Test:DownloadProgressAggregator"
+    },
+    {
+      "from": "MobileFeature:ThrottledDownloadNotifications",
+      "rel": "TESTED_BY",
+      "to": "Test:DownloadNotificationCoordinator"
+    },
+    {
+      "from": "MobileFeature:ConcurrentDownloadManager",
+      "rel": "TESTED_BY",
+      "to": "Test:ConcurrentDownloadManager"
+    },
+    {
+      "from": "MobileFeature:PureRustTaggingAndArt",
+      "rel": "TESTED_BY",
+      "to": "Test:ConcurrentDownloadManager"
+    },
+    {
+      "from": "MobileFeature:SyncedLyricsAndEnhancedLrc",
+      "rel": "TESTED_BY",
+      "to": "Test:ConcurrentDownloadManager"
+    },
+    {
+      "from": "MobileFeature:DownloadSkipAndLrcBackfill",
+      "rel": "TESTED_BY",
+      "to": "Test:ConcurrentDownloadManager"
+    },
+    {
+      "from": "Impl:SqliteWalMigrations",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SqliteWalVersionedSchema"
+    },
+    {
+      "from": "Impl:LibraryStore",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SqliteWalVersionedSchema"
+    },
+    {
+      "from": "Impl:LibraryStore",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PlaylistCreateRenameAndPicker"
+    },
+    {
+      "from": "Impl:LibraryStore",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SafePlaylistAndTrackDeletion"
+    },
+    {
+      "from": "Impl:LibraryStore",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PlaylistReorderPersistence"
+    },
+    {
+      "from": "Impl:LibraryStore",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:NonDownloadedVsDownloadedState"
+    },
+    {
+      "from": "Impl:LibraryScanner",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:NonDownloadedVsDownloadedState"
+    },
+    {
+      "from": "Impl:LibraryScanner",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:PlaylistCreateRenameAndPicker"
+    },
+    {
+      "from": "Impl:SpeedDialPlanner",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SpeedDialPlanner"
+    },
+    {
+      "from": "Impl:MostRepeatedTracker",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:MostRepeatedTracker"
+    },
+    {
+      "from": "Impl:CliParity",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:LegacyCliAndBatchParity"
+    },
+    {
+      "from": "MobileFeature:SqliteWalVersionedSchema",
+      "rel": "TESTED_BY",
+      "to": "Test:MigrationsWalAndForwardCompat"
+    },
+    {
+      "from": "MobileFeature:SqliteWalVersionedSchema",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryStoreCrudReorderAndSafeDelete"
+    },
+    {
+      "from": "MobileFeature:PlaylistCreateRenameAndPicker",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryStoreCrudReorderAndSafeDelete"
+    },
+    {
+      "from": "MobileFeature:SafePlaylistAndTrackDeletion",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryStoreCrudReorderAndSafeDelete"
+    },
+    {
+      "from": "MobileFeature:PlaylistReorderPersistence",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryStoreCrudReorderAndSafeDelete"
+    },
+    {
+      "from": "MobileFeature:NonDownloadedVsDownloadedState",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryStoreCrudReorderAndSafeDelete"
+    },
+    {
+      "from": "MobileFeature:NonDownloadedVsDownloadedState",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryScannerLoftyAndPrune"
+    },
+    {
+      "from": "MobileFeature:PlaylistCreateRenameAndPicker",
+      "rel": "TESTED_BY",
+      "to": "Test:LibraryScannerLoftyAndPrune"
+    },
+    {
+      "from": "MobileFeature:SpeedDialPlanner",
+      "rel": "TESTED_BY",
+      "to": "Test:SpeedDialPlanner"
+    },
+    {
+      "from": "MobileFeature:MostRepeatedTracker",
+      "rel": "TESTED_BY",
+      "to": "Test:MostRepeatedTracker"
+    },
+    {
+      "from": "MobileFeature:LegacyCliAndBatchParity",
+      "rel": "TESTED_BY",
+      "to": "Test:CliArgsParity"
+    },
+    {
+      "from": "Impl:app:DesktopShellAndSidebar",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:DesktopShellAndSidebar"
+    },
+    {
+      "from": "Impl:app:SearchDropdownAndPlaylistImport",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SearchRowMenuAndPlaylistImport"
+    },
+    {
+      "from": "Impl:app:CompactDownloadPopover",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:CompactDownloadPopoverUi"
+    },
+    {
+      "from": "Impl:app:VirtualizedListsAndDragReorder",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:UnifiedVirtualizedListsAndEditDrag"
+    },
+    {
+      "from": "Impl:app:HomeSpeedDialAndQuickPicks",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:HomeSpeedDialAndMostRepeatedUi"
+    },
+    {
+      "from": "Impl:app:BottomPlayerBar",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:SeamFreeLiquidGlassPlayerCapsule"
+    },
+    {
+      "from": "Impl:app:ExpandedPlayerAmbientGlow",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:DynamicAtmosphericGradients"
+    },
+    {
+      "from": "Impl:app:UpNextAndWordSyncedLyrics",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:BlendedUpNextAndWordSyncedLyrics"
+    },
+    {
+      "from": "Impl:app:CoverGesturesAndShortcuts",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:CoverGesturesAndDesktopShortcuts"
+    },
+    {
+      "from": "Impl:app:MinimalSettingsAndUpdater",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:MinimalSettingsAndSingleLaunch"
+    },
+    {
+      "from": "MobileFeature:DesktopShellAndSidebar",
+      "rel": "TESTED_BY",
+      "to": "Test:app:route_and_ui_runtime"
+    },
+    {
+      "from": "MobileFeature:SearchRowMenuAndPlaylistImport",
+      "rel": "TESTED_BY",
+      "to": "Test:app:search_dropdown_and_links"
+    },
+    {
+      "from": "MobileFeature:CompactDownloadPopoverUi",
+      "rel": "TESTED_BY",
+      "to": "Test:app:route_and_ui_runtime"
+    },
+    {
+      "from": "MobileFeature:UnifiedVirtualizedListsAndEditDrag",
+      "rel": "TESTED_BY",
+      "to": "Test:app:settings_mp3_only_bitrate"
+    },
+    {
+      "from": "MobileFeature:UnifiedVirtualizedListsAndEditDrag",
+      "rel": "TESTED_BY",
+      "to": "Test:app:playlist_drag_reorder_contract"
+    },
+    {
+      "from": "MobileFeature:HomeSpeedDialAndMostRepeatedUi",
+      "rel": "TESTED_BY",
+      "to": "Test:SpeedDialPlanner"
+    },
+    {
+      "from": "MobileFeature:SeamFreeLiquidGlassPlayerCapsule",
+      "rel": "TESTED_BY",
+      "to": "Test:app:route_and_ui_runtime"
+    },
+    {
+      "from": "MobileFeature:DynamicAtmosphericGradients",
+      "rel": "TESTED_BY",
+      "to": "Test:opentunes-audio:artwork_cache"
+    },
+    {
+      "from": "MobileFeature:BlendedUpNextAndWordSyncedLyrics",
+      "rel": "TESTED_BY",
+      "to": "Test:LrcParser"
+    },
+    {
+      "from": "MobileFeature:CoverGesturesAndDesktopShortcuts",
+      "rel": "TESTED_BY",
+      "to": "Test:app:route_and_ui_runtime"
+    },
+    {
+      "from": "MobileFeature:MinimalSettingsAndSingleLaunch",
+      "rel": "TESTED_BY",
+      "to": "Test:app:route_and_ui_runtime"
+    },
+    {
+      "from": "Impl:app:ImmutableIdentityAndUpgradeGuard",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:ImmutableIdentityAndUpgradeGuard"
+    },
+    {
+      "from": "Impl:app:NsisExeBundlerAndBranding",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:NsisExeBundlerAndBranding"
+    },
+    {
+      "from": "Impl:app:PureRustUpdaterAndWorkflow",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:InAppAutoUpdaterAndReleaseWorkflow"
+    },
+    {
+      "from": "MobileFeature:ImmutableIdentityAndUpgradeGuard",
+      "rel": "TESTED_BY",
+      "to": "Test:app:identity_lock"
+    },
+    {
+      "from": "MobileFeature:ImmutableIdentityAndUpgradeGuard",
+      "rel": "TESTED_BY",
+      "to": "Test:CliArgsParity"
+    },
+    {
+      "from": "MobileFeature:InAppAutoUpdaterAndReleaseWorkflow",
+      "rel": "TESTED_BY",
+      "to": "Test:app:updater_semver_and_lock"
+    },
+    {
+      "from": "MobileFeature:NsisExeBundlerAndBranding",
+      "rel": "TESTED_BY",
+      "to": "Test:app:identity_lock"
+    },
+    {
+      "from": "MobileFeature:LegacyCliAndBatchParity",
+      "rel": "TESTED_BY",
+      "to": "Test:app:identity_lock"
+    },
+    {
+      "from": "Impl:app:BackendBridgeAndCli",
+      "rel": "IMPLEMENTS",
+      "to": "MobileFeature:LegacyCliAndBatchParity"
+    }
+  ],
+  "implementations": [
+    {
+      "id": "Impl:opentunes-audio:client_policy",
+      "file": "desktop/crates/opentunes-audio/src/client_policy.rs",
+      "symbols": [
+        "ClientProfile",
+        "ClientProfilePolicy",
+        "FailureClassification",
+        "classify_provider_error"
+      ],
+      "feature": "MobileFeature:ClientProfileFailoverCooldown"
+    },
+    {
+      "id": "Impl:opentunes-audio:http_pool",
+      "file": "desktop/crates/opentunes-audio/src/http_pool.rs",
+      "symbols": [
+        "build_http_client",
+        "build_http_client_with_redirects",
+        "shared_http_client",
+        "warm_up"
+      ],
+      "feature": "MobileFeature:Http2ConnectionPoolingAndWarmup"
+    },
+    {
+      "id": "Impl:opentunes-audio:stream_cache",
+      "file": "desktop/crates/opentunes-audio/src/stream_cache.rs",
+      "symbols": [
+        "StreamUrlCache",
+        "parse_expiry_from_url_ms",
+        "EXPIRY_SAFETY_MARGIN_MS",
+        "DEFAULT_CACHE_CAPACITY"
+      ],
+      "feature": "MobileFeature:ExpiryAwareLruStreamCache"
+    },
+    {
+      "id": "Impl:opentunes-audio:url_parser",
+      "file": "desktop/crates/opentunes-audio/src/url_parser.rs",
+      "symbols": [
+        "DefaultExternalUrlParser",
+        "UrlPatternRule",
+        "UrlEntityKind"
+      ],
+      "feature": "MobileFeature:ConfigurableHttpAndOpenCatalog"
+    },
+    {
+      "id": "Impl:opentunes-audio:matcher",
+      "file": "desktop/crates/opentunes-audio/src/matcher.rs",
+      "symbols": [
+        "AudioMatcher",
+        "MatchCandidate"
+      ],
+      "feature": "MobileFeature:ConfigurableHttpAndOpenCatalog"
+    },
+    {
+      "id": "Impl:opentunes-audio:providers",
+      "file": "desktop/crates/opentunes-audio/src/providers.rs",
+      "symbols": [
+        "OpenCatalogProvider",
+        "ConfigurableHttpProvider",
+        "CompositeMediaProvider",
+        "StreamLatencyTracer",
+        "select_preferred_stream",
+        "extract_json_path",
+        "load_providers_config"
+      ],
+      "feature": "MobileFeature:ConfigurableHttpAndOpenCatalog"
+    },
+    {
+      "id": "Impl:opentunes-audio:range_reader",
+      "file": "desktop/crates/opentunes-audio/src/range_reader.rs",
+      "symbols": [
+        "ProgressiveRangeReader",
+        "INITIAL_BURST_BYTES",
+        "PREFETCH_CHUNK_BYTES",
+        "PREFETCH_AHEAD_BYTES"
+      ],
+      "feature": "MobileFeature:ProgressiveRangeStreaming"
+    },
+    {
+      "id": "Impl:opentunes-audio:decoder",
+      "file": "desktop/crates/opentunes-audio/src/decoder.rs",
+      "symbols": [
+        "SymphoniaOpusSource",
+        "DecoderTelemetry"
+      ],
+      "feature": "MobileFeature:PureRustAudioDecoderAndSmtc"
+    },
+    {
+      "id": "Impl:opentunes-audio:smtc",
+      "file": "desktop/crates/opentunes-audio/src/smtc.rs",
+      "symbols": [
+        "MediaControlsBridge",
+        "MediaControlsConfig",
+        "MediaControlAction"
+      ],
+      "feature": "MobileFeature:PureRustAudioDecoderAndSmtc"
+    },
+    {
+      "id": "Impl:opentunes-audio:shuffle",
+      "file": "desktop/crates/opentunes-audio/src/shuffle.rs",
+      "symbols": [
+        "ShuffleSession",
+        "PlaybackQueueReducer",
+        "QueueRemoveOutcome"
+      ],
+      "feature": "MobileFeature:ShuffleHistoryAndQueueReducer"
+    },
+    {
+      "id": "Impl:opentunes-audio:engine",
+      "file": "desktop/crates/opentunes-audio/src/engine.rs",
+      "symbols": [
+        "PlaybackEngine",
+        "PlaybackEngineConfig",
+        "monotonic_now_ms",
+        "interpolate_clock_anchor",
+        "DEFAULT_PREWARM_SETTLE_MS"
+      ],
+      "feature": "MobileFeature:InstantLiveStreaming"
+    },
+    {
+      "id": "Impl:LrcParserAndWordTimings",
+      "file": "desktop/crates/opentunes-download/src/lrc_parser.rs",
+      "symbols": [
+        "LrcParser",
+        "MIN_WORD_DURATION_MS",
+        "generate_weighted_word_timings",
+        "compute_word_fill_progress",
+        "find_active_line_index",
+        "sidecar_lrc_path",
+        "resolve_local_lrc_path"
+      ]
+    },
+    {
+      "id": "Impl:LrclibLyricsProviderAndCascade",
+      "file": "desktop/crates/opentunes-download/src/lyrics_provider.rs",
+      "symbols": [
+        "LrclibLyricsProvider",
+        "resolve_lyrics_for_track"
+      ]
+    },
+    {
+      "id": "Impl:PureRustAudioPipeline",
+      "file": "desktop/crates/opentunes-download/src/pipeline.rs",
+      "symbols": [
+        "PureRustAudioPipeline",
+        "optimize_cover_image",
+        "transcode_to_wav",
+        "transcode_to_flac",
+        "tag_audio_file"
+      ]
+    },
+    {
+      "id": "Impl:DownloadProgressAggregator",
+      "file": "desktop/crates/opentunes-download/src/progress.rs",
+      "symbols": [
+        "DownloadProgressAggregator"
+      ]
+    },
+    {
+      "id": "Impl:DownloadNotificationCoordinator",
+      "file": "desktop/crates/opentunes-download/src/notifications.rs",
+      "symbols": [
+        "DEFAULT_NOTIFICATION_THROTTLE_MS",
+        "NotificationTransitionKind",
+        "DownloadNotificationPayload",
+        "DownloadNotificationCoordinator"
+      ]
+    },
+    {
+      "id": "Impl:ConcurrentDownloadManager",
+      "file": "desktop/crates/opentunes-download/src/manager.rs",
+      "symbols": [
+        "MAX_CONCURRENCY",
+        "DEFAULT_CHUNK_SIZE_BYTES",
+        "DEFAULT_MAX_RETRIES",
+        "SKIP_EXISTING_MIN_BYTES",
+        "NotificationCallback",
+        "TrackCompletedHook",
+        "CompletedTrackEvent",
+        "DownloadManagerConfig",
+        "DownloadManager",
+        "resolve_track_output_path",
+        "partial_download_path",
+        "parse_content_range_total"
+      ]
+    },
+    {
+      "id": "Impl:SqliteWalMigrations",
+      "file": "desktop/crates/opentunes-library/src/migrations.rs",
+      "symbols": [
+        "open_wal_connection",
+        "open_in_memory_connection",
+        "run_migrations",
+        "run_migrations_with",
+        "CURRENT_SCHEMA_VERSION",
+        "ROOT_PLAYLIST_ID",
+        "ROOT_PLAYLIST_TITLE"
+      ]
+    },
+    {
+      "id": "Impl:LibraryStore",
+      "file": "desktop/crates/opentunes-library/src/store.rs",
+      "symbols": [
+        "LibraryStore",
+        "LibraryPaths",
+        "AppConfig",
+        "AddAndDownloadPlan"
+      ]
+    },
+    {
+      "id": "Impl:LibraryScanner",
+      "file": "desktop/crates/opentunes-library/src/scanner.rs",
+      "symbols": [
+        "LibraryScanner",
+        "ScanReport",
+        "SUPPORTED_AUDIO_EXTENSIONS"
+      ]
+    },
+    {
+      "id": "Impl:SpeedDialPlanner",
+      "file": "desktop/crates/opentunes-library/src/speed_dial.rs",
+      "symbols": [
+        "SpeedDialPlanner",
+        "random_dice_tile",
+        "MAX_SPEED_DIAL_PAGES",
+        "TILES_PER_PAGE",
+        "MAX_SPEED_DIAL_TILES"
+      ]
+    },
+    {
+      "id": "Impl:MostRepeatedTracker",
+      "file": "desktop/crates/opentunes-library/src/stats.rs",
+      "symbols": [
+        "MostRepeatedTracker",
+        "MOST_REPEATED_MIN_COUNT"
+      ]
+    },
+    {
+      "id": "Impl:CliParity",
+      "file": "desktop/crates/opentunes-library/src/cli.rs",
+      "symbols": [
+        "CliArgs",
+        "CliAction",
+        "parse_audio_format",
+        "normalize_quality",
+        "parse_batch_targets",
+        "parse_batch_file"
+      ]
+    },
+    {
+      "id": "Impl:app:DesktopShellAndSidebar",
+      "files": [
+        "desktop/crates/opentunes-app/src/main.rs",
+        "desktop/crates/opentunes-app/src/state.rs",
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-app/ui/components.slint",
+        "desktop/crates/opentunes-app/ui/types.slint"
+      ],
+      "summary": "Single ActiveRoute navigation state, Slint pure-CPU frameless top chrome (Search + Downloads + permanent ─/□/✕ above all routes), YT-Music pure-black left sidebar with waveform SVG brand logo, Library, Settings, + New playlist, and user playlists."
+    },
+    {
+      "id": "Impl:app:SearchDropdownAndPlaylistImport",
+      "files": [
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-app/ui/overlays.slint",
+        "desktop/crates/opentunes-app/src/backend.rs"
+      ],
+      "summary": "Top expanded search bar (Ctrl+K, clip:true) with 200ms debounced type-and-drop results overlay, compact 42x42 covers, Download/Add-to-playlist menu, Playlist Picker with 0-selected fallback, and direct URL import -> Download All."
+    },
+    {
+      "id": "Impl:app:CompactDownloadPopover",
+      "files": [
+        "desktop/crates/opentunes-app/ui/overlays.slint",
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-download/src/progress.rs"
+      ],
+      "summary": "Compact self-sizing pure-dark download popover with honest Download Failed / Downloaded X of Y headers, tabular speed/percent, dead-center Pause/Resume/Cancel All, text-only Clear button, and non-overlapping compact bottom-right toast pill."
+    },
+    {
+      "id": "Impl:app:VirtualizedListsAndDragReorder",
+      "files": [
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-app/src/state.rs"
+      ],
+      "summary": "Slint virtualized ListView track lists inside Library and Playlist views plus pointer drag-and-drop PlaylistReorderRow reordering with zero up/down arrows."
+    },
+    {
+      "id": "Impl:app:HomeSpeedDialAndQuickPicks",
+      "files": [
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-library/src/speed_dial.rs"
+      ],
+      "summary": "Header-less 3x3 paged Speed Dial (max 3 pages), arrow-only playlist tiles, clean song tiles, bottom-right Random Mix dice skipping unplayable tracks, Most Repeated (repeatCount >= 2), and Quick Picks."
+    },
+    {
+      "id": "Impl:app:BottomPlayerBar",
+      "files": [
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-app/ui/types.slint"
+      ],
+      "summary": "Pure-black full-width bottom player bar with edge-to-edge seek progress slider, centered transport controls, icon-only Shuffle/Repeat active highlight, and volume/Up Next/Lyrics/Expand actions."
+    },
+    {
+      "id": "Impl:app:ExpandedPlayerAmbientGlow",
+      "files": [
+        "desktop/crates/opentunes-app/ui/expanded_player.slint",
+        "desktop/crates/opentunes-audio/src/artwork_cache.rs"
+      ],
+      "summary": "Subtle clamped ambient cover-art gradient strictly scoped to Expanded Player view while main workspace stays pure black (#000000), backed by 48-entry bounded thumbnail LRU and disk cache."
+    },
+    {
+      "id": "Impl:app:UpNextAndWordSyncedLyrics",
+      "files": [
+        "desktop/crates/opentunes-app/ui/expanded_player.slint",
+        "desktop/crates/opentunes-app/src/state.rs",
+        "desktop/crates/opentunes-download/src/lrc_parser.rs"
+      ],
+      "summary": "Blended Up Next queue panel (no count badge) and pure-CPU Slint left-to-right clip-swept word-synced Lyrics preserving inter-word spaces across pre-wrapped rows with zero contrasting box and click-to-seek."
+    },
+    {
+      "id": "Impl:app:CoverGesturesAndShortcuts",
+      "files": [
+        "desktop/crates/opentunes-app/ui/expanded_player.slint",
+        "desktop/crates/opentunes-app/ui/main_window.slint"
+      ],
+      "summary": "Stationary-hitbox cover art double-click +/-10s seek, horizontal drag skip, and Space/Arrows/Ctrl+Arrows/Ctrl+K/L/Q/M/Escape shortcuts."
+    },
+    {
+      "id": "Impl:app:MinimalSettingsAndUpdater",
+      "files": [
+        "desktop/crates/opentunes-app/ui/main_window.slint",
+        "desktop/crates/opentunes-app/src/state.rs"
+      ],
+      "summary": "Minimal Settings with MP3-only Bitrate selector (hidden for FLAC/Opus/WAV/M4A), native rfd folder picker, concurrency 1-5, .lrc toggle default ON, Update checker, and ZERO Appearance section."
+    },
+    {
+      "id": "Impl:app:ImmutableIdentityAndUpgradeGuard",
+      "files": [
+        "desktop/crates/opentunes-app/src/updater.rs",
+        "desktop/crates/opentunes-model/src/identity.rs",
+        "desktop/IDENTITY_LOCK.md"
+      ],
+      "summary": "Enforces immutable identity constants (com.opentunes.desktop, OpenTunes, currentUser, passive, Windows Upgrade GUID, schema version) and verifies consistency with IDENTITY_LOCK.md & NSIS script."
+    },
+    {
+      "id": "Impl:app:NsisExeBundlerAndBranding",
+      "files": [
+        "desktop/installer/opentunes.nsi",
+        "desktop/crates/opentunes-app/build.rs",
+        "desktop/assets/icons/icon.ico"
+      ],
+      "summary": "Per-user LZMA NSIS installer under 100 MB with embedded OpenTunes waveform .ico resource via llvm-rc, preserving SQLite DB and user music across upgrades."
+    },
+    {
+      "id": "Impl:app:PureRustUpdaterAndWorkflow",
+      "files": [
+        "desktop/crates/opentunes-app/src/updater.rs",
+        ".github/workflows/desktop-release.yml"
+      ],
+      "summary": "Pure-Rust reqwest + SHA-256 + Minisign GitHub Releases updater with passive /S NSIS upgrade and GitHub Actions cargo + makensis release pipeline."
+    },
+    {
+      "id": "Impl:app:BackendBridgeAndCli",
+      "files": [
+        "desktop/crates/opentunes-app/src/backend.rs",
+        "desktop/crates/opentunes-app/src/main.rs"
+      ],
+      "summary": "Tokio BackendBridge wiring CompositeMediaProvider, PlaybackEngine, DownloadManager, LrclibLyricsProvider, LibraryStore, ArtworkCache, and full CLI parity."
+    }
+  ],
+  "tests": [
+    {
+      "id": "Test:opentunes-audio:client_policy",
+      "suite": "client_policy::tests",
+      "cases": [
+        "applies_5m_cooldown_on_400_403_410_and_login_challenges",
+        "ignores_age_content_gates_and_per_item_unavailability",
+        "pins_preferred_client_and_unpins_when_penalized"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:http_pool",
+      "suite": "http_pool::tests",
+      "cases": [
+        "warm_up_probes_endpoints_concurrently"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:stream_cache",
+      "suite": "stream_cache::tests",
+      "cases": [
+        "parses_expiry_seconds_and_millis_from_urls",
+        "enforces_300s_safety_margin_before_expiry",
+        "evicts_least_recently_used_at_capacity_128",
+        "generation_guard_rejects_stale_in_flight_writes_and_invalidates_by_url"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:url_parser",
+      "suite": "url_parser::tests",
+      "cases": [
+        "parses_open_catalog_track_and_playlist_urls",
+        "parses_declarative_custom_provider_rules"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:matcher",
+      "suite": "matcher::tests",
+      "cases": [
+        "favors_official_topic_exact_match_over_cover_and_duration_mismatch",
+        "preserves_keyword_when_target_title_contains_it"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:providers",
+      "suite": "providers::tests",
+      "cases": [
+        "prefers_96_to_192_kbps_mp4_or_opus_streams",
+        "open_catalog_provider_searches_imports_playlists_and_resolves_redirects",
+        "configurable_provider_rotates_clients_warms_visitor_token_and_paginates",
+        "composite_coalesces_concurrent_resolutions_and_pre_resolves_top_tracks"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:range_reader",
+      "suite": "range_reader::tests",
+      "cases": [
+        "local_file_media_source_reads_and_seeks_accurately",
+        "http_range_reader_fetches_64kib_initial_burst_and_prefetches_sequentially",
+        "http_range_reader_supports_instant_seek_forward_and_backward",
+        "http_range_reader_recovers_from_403_and_enforces_oneshot_refresh_on_410"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:decoder",
+      "suite": "decoder::tests",
+      "cases": [
+        "decodes_wav_tracks_and_tracks_atomic_played_samples_and_seek",
+        "decodes_ogg_opus_via_mousiki_with_accurate_duration_and_preskip",
+        "decodes_mkv_webm_opus_packets_via_mousiki",
+        "ogg_opus_direct_and_file_open_and_seek_work"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:shuffle",
+      "suite": "shuffle::tests",
+      "cases": [
+        "shuffle_session_cycles_without_immediate_repeat_across_boundaries",
+        "shuffle_session_preserves_exact_forward_and_backward_history",
+        "shuffle_session_handles_insert_add_move_and_remove",
+        "playback_queue_reducer_coordinates_linear_shuffle_repeat_and_mutations"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:smtc",
+      "suite": "smtc::tests",
+      "cases": [
+        "headless_fallback_degrades_gracefully_and_updates_do_not_fail",
+        "maps_souvlaki_events_to_media_control_actions",
+        "normalizes_cover_urls_for_mpris_and_smtc"
+      ]
+    },
+    {
+      "id": "Test:opentunes-audio:engine",
+      "suite": "engine::tests",
+      "cases": [
+        "offline_first_plays_local_wav_without_invoking_stream_resolver",
+        "remote_stream_plays_via_range_reader_and_auto_retries_once_on_stream_error",
+        "proactive_shuffle_aware_prewarm_waits_280ms_settle_and_debounces",
+        "queue_operations_transport_controls_clock_anchor_and_subscriptions",
+        "clock_anchor_interpolates_smoothly_and_clamps_to_duration"
+      ]
+    },
+    {
+      "id": "Test:LrcParserAndWordTimings",
+      "file": "desktop/crates/opentunes-download/src/lrc_parser.rs",
+      "cases": [
+        "lrc_parser::tests::parses_bom_offset_and_timestamp_variants",
+        "lrc_parser::tests::negative_offset_delays_timestamps_and_clamps_zero",
+        "lrc_parser::tests::expands_multi_timestamp_chorus_and_rebases_enhanced_words",
+        "lrc_parser::tests::blank_timestamp_caps_previous_line_end_without_emitting_empty_line",
+        "lrc_parser::tests::trailing_enhanced_timestamp_sets_end_ms",
+        "lrc_parser::tests::weighted_word_timings_respect_syllables_punctuation_and_min_40ms",
+        "lrc_parser::tests::word_fill_and_active_line_lookup",
+        "lrc_parser::tests::resolves_local_lrc_sidecar_when_present"
+      ]
+    },
+    {
+      "id": "Test:LrclibLyricsProviderAndCascade",
+      "file": "desktop/crates/opentunes-download/src/lyrics_provider.rs",
+      "cases": [
+        "lyrics_provider::tests::cleans_artist_topic_and_title_noise",
+        "lyrics_provider::tests::fetches_direct_get_and_falls_back_to_duration_ranked_search",
+        "lyrics_provider::tests::resolve_cascade_prefers_local_then_embedded_then_remote_and_writes_lrc"
+      ]
+    },
+    {
+      "id": "Test:PureRustAudioPipeline",
+      "file": "desktop/crates/opentunes-download/src/pipeline.rs + mp4_remux.rs",
+      "cases": [
+        "pipeline::tests::downscales_large_cover_to_max_640px_jpeg",
+        "pipeline::tests::transcodes_wav_to_flac_and_roundtrips_full_lofty_metadata_and_cover",
+        "pipeline::tests::flac_transcode_keeps_fixed_block_header_and_decodes_cleanly",
+        "pipeline::tests::preserves_mp3_container_and_roundtrips_id3v2_metadata_and_wav_transcode",
+        "pipeline::tests::transcodes_non_opus_wav_to_ogg_opus_via_mousiki_and_tags_roundtrip",
+        "pipeline::tests::remuxes_fragmented_dash_mp4_to_flat_m4a_and_tags_roundtrip"
+      ]
+    },
+    {
+      "id": "Test:DownloadProgressAggregator",
+      "file": "desktop/crates/opentunes-download/src/progress.rs",
+      "cases": [
+        "progress::tests::filters_cancelled_and_computes_headers_and_weighted_progress",
+        "progress::tests::ema_speed_smoothing_and_anti_flicker_hold_prevent_false_zero",
+        "progress::tests::sticky_active_task_stays_locked_until_completion"
+      ]
+    },
+    {
+      "id": "Test:DownloadNotificationCoordinator",
+      "file": "desktop/crates/opentunes-download/src/notifications.rs",
+      "cases": [
+        "notifications::tests::emits_immediately_on_start_and_throttles_progress_within_650ms",
+        "notifications::tests::urgent_transitions_bypass_650ms_throttle_and_avoid_idle_spam",
+        "notifications::tests::sticky_task_tracking_prevents_flicker_when_multiple_workers_download",
+        "notifications::tests::partial_cancellation_reduces_total_and_emits_immediately_without_dismiss"
+      ]
+    },
+    {
+      "id": "Test:ConcurrentDownloadManager",
+      "file": "desktop/crates/opentunes-download/src/manager.rs",
+      "cases": [
+        "manager::tests::parses_content_range_totals_cleanly",
+        "manager::tests::downloads_chunked_range_with_403_and_410_refresh_tagging_cover_and_lrc",
+        "manager::tests::enforces_dynamic_concurrency_1_to_5_and_clamps_bounds",
+        "manager::tests::pause_and_resume_preserves_part_file_and_resumes_with_range_offset",
+        "manager::tests::pause_all_resume_all_cancel_playlist_and_cancel_all_work_cleanly",
+        "manager::tests::cancel_task_playlist_and_all_remove_part_files_cleanly",
+        "manager::tests::skips_existing_file_over_50kb_and_backfills_missing_lrc_sidecar",
+        "manager::tests::handles_non_range_200_ok_server_fallback",
+        "manager::tests::dynamic_concurrency_scale_up_and_pause_slot_release_unblock_queued_tasks",
+        "manager::tests::redownloads_undersized_corrupt_file_and_reports_failed_after_503_retries",
+        "manager::tests::transcodes_wav_stream_to_tagged_flac_with_lrc_via_download_manager"
+      ]
+    },
+    {
+      "id": "Test:MigrationsWalAndForwardCompat",
+      "file": "desktop/crates/opentunes-library/src/migrations.rs",
+      "cases": [
+        "migrations::tests::opens_wal_db_with_foreign_keys_and_creates_all_v1_tables",
+        "migrations::tests::reopening_v1_db_preserves_existing_data_and_forward_migration_preserves_v1_rows",
+        "migrations::tests::future_schema_version_is_preserved_without_error"
+      ]
+    },
+    {
+      "id": "Test:LibraryStoreCrudReorderAndSafeDelete",
+      "file": "desktop/crates/opentunes-library/src/store.rs",
+      "cases": [
+        "store::tests::config_defaults_and_concurrency_clamping_roundtrip",
+        "store::tests::offline_match_resolves_by_url_stream_source_and_signature",
+        "store::tests::playlist_create_validates_empty_duplicate_and_reserved_names",
+        "store::tests::add_and_download_plan_falls_back_to_root_when_zero_playlists_selected",
+        "store::tests::playlist_drag_reorder_persists_across_reopen",
+        "store::tests::delete_playlist_removes_unshared_audio_and_lrc_keeps_shared_and_prunes_orphans",
+        "store::tests::delete_track_removes_audio_lrc_and_compacts_playlist_positions",
+        "store::tests::snapshot_combines_downloaded_tracks_playlists_speed_dial_and_most_repeated"
+      ]
+    },
+    {
+      "id": "Test:LibraryScannerLoftyAndPrune",
+      "file": "desktop/crates/opentunes-library/src/scanner.rs",
+      "cases": [
+        "scanner::tests::recognizes_all_supported_audio_extensions_only",
+        "scanner::tests::scans_audio_extracts_tags_cover_lrc_and_direct_subdir_playlists",
+        "scanner::tests::skips_unchanged_files_and_updates_changed_lrc_or_audio_tags",
+        "scanner::tests::prunes_missing_local_files_while_keeping_streamed_playlist_items_safe",
+        "scanner::tests::scanner_upgrades_streamed_most_repeated_track_to_offline",
+        "scanner::tests::handles_corrupt_audio_gracefully_without_stopping_scan",
+        "scanner::tests::read_track_metadata_handles_untagged_fallback_and_missing_files",
+        "scanner::tests::rescan_clears_removed_lrc_and_recovers_deleted_cached_cover",
+        "scanner::tests::scan_library_async_associates_existing_playlist_and_respects_exclusions"
+      ]
+    },
+    {
+      "id": "Test:SpeedDialPlanner",
+      "file": "desktop/crates/opentunes-library/src/speed_dial.rs",
+      "cases": [
+        "speed_dial::tests::puts_recent_playlists_top_left_and_random_dice_in_trailing_slot_when_small",
+        "speed_dial::tests::caps_at_three_pages_27_tiles_with_random_dice_bottom_right_on_page_one",
+        "speed_dial::tests::empty_library_still_produces_single_page_with_random_dice_trailing"
+      ]
+    },
+    {
+      "id": "Test:MostRepeatedTracker",
+      "file": "desktop/crates/opentunes-library/src/stats.rs",
+      "cases": [
+        "stats::tests::filters_repeat_count_at_least_two_and_sorts_highest_then_recent",
+        "stats::tests::upgrades_streamed_records_to_offline_match_preserving_play_counts"
+      ]
+    },
+    {
+      "id": "Test:CliArgsParity",
+      "file": "desktop/crates/opentunes-library/src/cli.rs",
+      "cases": [
+        "cli::tests::empty_args_launch_gui",
+        "cli::tests::version_and_check_flags_map_to_expected_actions",
+        "cli::tests::parses_format_quality_output_concurrency_lyrics_and_overwrite_overrides",
+        "cli::tests::parses_positional_url_and_normalizes_numeric_quality",
+        "cli::tests::rejects_invalid_format_or_out_of_range_concurrency",
+        "cli::tests::parses_batch_file_skipping_blank_lines_and_comments",
+        "cli::tests::missing_batch_file_returns_not_found_error"
+      ]
+    },
+    {
+      "id": "Test:app:route_and_ui_runtime",
+      "file": "desktop/crates/opentunes-app/src/main.rs",
+      "cases": [
+        "tests::route_navigation_and_settings_mp3_bitrate_visibility_invariants",
+        "headless_verify_3_consecutive_launches_and_8_png_snapshots"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:app:search_dropdown_and_links",
+      "file": "desktop/crates/opentunes-app/src/main.rs",
+      "cases": [
+        "tests::route_navigation_and_settings_mp3_bitrate_visibility_invariants",
+        "headless_verify_02_search_dropdown"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:app:settings_mp3_only_bitrate",
+      "file": "desktop/crates/opentunes-app/src/main.rs",
+      "cases": [
+        "tests::route_navigation_and_settings_mp3_bitrate_visibility_invariants",
+        "headless_verify_05_settings_mp3_06_settings_flac"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:app:playlist_drag_reorder_contract",
+      "file": "desktop/crates/opentunes-library/src/store.rs",
+      "cases": [
+        "store::tests::playlist_drag_reorder_persists_across_reopen"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:opentunes-audio:artwork_cache",
+      "file": "desktop/crates/opentunes-audio/src/artwork_cache.rs",
+      "cases": [
+        "artwork_cache::tests::bounds_memory_lru_at_48_and_persists_by_track_id_offline"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:LrcParser",
+      "file": "desktop/crates/opentunes-download/src/lrc_parser.rs",
+      "cases": [
+        "lrc_parser::tests::weighted_word_timings_respect_syllables_punctuation_and_min_40ms",
+        "lrc_parser::tests::expands_multi_timestamp_chorus_and_rebases_enhanced_words"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:app:identity_lock",
+      "file": "desktop/crates/opentunes-app/src/updater.rs",
+      "cases": [
+        "updater::tests::identity_lock_matches_workspace_docs_and_nsis"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:app:updater_semver_and_lock",
+      "file": "desktop/crates/opentunes-app/src/updater.rs",
+      "cases": [
+        "updater::tests::semver_comparison_works",
+        "updater::tests::identity_lock_matches_workspace_docs_and_nsis"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:app:lyrics_spacing_and_frameless_caption",
+      "file": "desktop/crates/opentunes-app/src/main.rs",
+      "cases": [
+        "tests::word_synced_lyrics_preserve_spaces_across_wrapped_rows",
+        "tests::playback_clock_advances_immediately_without_boot_skew_and_pinned_covers_stay_cached",
+        "headless_verify_07_expanded_lyrics_08_downloads_toast"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:installer:dark_self_extracting_setup",
+      "file": "desktop/crates/opentunes-installer/src/engine.rs + src/main.rs",
+      "cases": [
+        "engine::tests::identity_constants_match_immutable_lock",
+        "engine::tests::install_and_uninstall_preserve_user_database_and_cache",
+        "tests::installer_welcome_and_uninstall_ui_initialize_cleanly"
+      ],
+      "status": "pass"
+    },
+    {
+      "id": "Test:audio:live_age_gate_and_stream_smoke",
+      "file": "desktop/crates/opentunes-audio/src/native_providers.rs + providers.rs + engine.rs",
+      "cases": [
+        "native_providers::tests::live_catalog_search_and_stream_smoke",
+        "providers::tests::live_age_gate_fallback_recovery_smoke",
+        "engine::tests::live_playback_engine_cold_and_warm_latency_smoke"
+      ],
+      "status": "pass"
+    }
+  ]
+}

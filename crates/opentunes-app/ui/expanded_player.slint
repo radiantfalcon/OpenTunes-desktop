@@ -1,0 +1,468 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, TrackItem, LyricRowItem } from "types.slint";
+import { CoverTile, IconButton, IconGlyph, SimpleSlider } from "components.slint";
+
+export component ExpandedPlayerView inherits Rectangle {
+    in property <color> accent-top: #181818;
+    in property <string> track-title: "Nothing playing";
+    in property <string> track-artist: "";
+    in property <image> cover;
+    in property <bool> has-cover: false;
+    in property <bool> is-playing: false;
+    in property <bool> shuffle: false;
+    in property <int> repeat-mode: 0; // 0 = off, 1 = all, 2 = one
+    in property <float> progress-frac: 0.0;
+    in property <string> pos-label: "0:00";
+    in property <string> dur-label: "0:00";
+    in property <int> expanded-tab: 0; // 0 = Up Next, 1 = Lyrics
+    in property <[TrackItem]> queue: [];
+    in property <int> current-queue-index: -1;
+    in property <[LyricRowItem]> lyric-rows: [];
+    in property <string> plain-lyrics: "";
+    in property <bool> has-lyrics: false;
+    in property <int> active-lyric-line: -1;
+    in property <int> active-lyric-word: -1;
+    in property <float> active-lyric-word-frac: 0.0;
+    in property <length> lyrics-scroll-y: 0px;
+
+    callback collapse;
+    callback toggle-play;
+    callback skip-next;
+    callback skip-prev;
+    callback toggle-shuffle;
+    callback cycle-repeat;
+    callback seek-frac(float);
+    callback seek-preview(float);
+    callback seek-by-ms(int);
+    callback seek-to-ms(int);
+    callback select-tab(int);
+    callback jump-queue(int);
+
+    property <length> cover-drag-dx: 0px;
+    property <length> drag-start-x: 0px;
+    property <bool> dragging-cover: false;
+
+    background: @linear-gradient(180deg, accent-top 0%, #0A0A0A 55%, #000000 100%);
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-top: 68px;
+        padding-left: 48px;
+        padding-right: 48px;
+        padding-bottom: 32px;
+        spacing: 48px;
+
+        // Left: Large Cover Art with double-click -10s/+10s and horizontal swipe Prev/Next + Controls
+        VerticalLayout {
+            width: 360px;
+            horizontal-stretch: 0;
+            alignment: center;
+            spacing: 18px;
+
+            Rectangle {
+                height: 320px;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: 0px;
+                    width: 320px;
+                    height: 320px;
+                    background: transparent;
+
+                    CoverTile {
+                        x: clamp(root.cover-drag-dx, -90px, 90px);
+                        y: 0px;
+                        size: 320px;
+                        radius: 16px;
+                        img: root.cover;
+                        has-img: root.has-cover;
+                    }
+
+                    cover-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        double-clicked => {
+                            if (self.mouse-x < self.width / 2) {
+                                root.seek-by-ms(-10000);
+                            } else {
+                                root.seek-by-ms(10000);
+                            }
+                        }
+                        pointer-event(ev) => {
+                            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                                root.drag-start-x = self.mouse-x;
+                                root.dragging-cover = true;
+                            } else if (ev.kind == PointerEventKind.up && root.dragging-cover) {
+                                root.dragging-cover = false;
+                                let delta = self.mouse-x - root.drag-start-x;
+                                root.cover-drag-dx = 0px;
+                                if (delta > 64px) {
+                                    root.skip-prev();
+                                } else if (delta < -64px) {
+                                    root.skip-next();
+                                }
+                            }
+                        }
+                        moved => {
+                            if (root.dragging-cover) {
+                                root.cover-drag-dx = self.mouse-x - root.drag-start-x;
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: track-title;
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: track-artist;
+                    font-size: 14px;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                SimpleSlider {
+                    value: progress-frac;
+                    changed(f) => { root.seek-preview(f); }
+                    committed(f) => { root.seek-frac(f); }
+                }
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: pos-label;
+                        font-size: 11.5px;
+                        color: Theme.text-secondary;
+                    }
+                    Text {
+                        text: dur-label;
+                        font-size: 11.5px;
+                        color: Theme.text-secondary;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 20px;
+
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        size: 36px;
+                        glyph-size: 19px;
+                        active: shuffle;
+                        blended: true;
+                        icon-color: shuffle ? Theme.active-accent : Theme.text-secondary;
+                        path-data: "M16.5 4.5 H20 V8 M4 17.5 H8.5 L15.5 7.5 H20 M4 7.5 H8.5 L10.8 10.7 M13.5 14.5 L15.5 17.5 H20 M16.5 20.5 L20 17.5 L16.5 14.5";
+                        clicked => { root.toggle-shuffle(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        size: 40px;
+                        glyph-size: 22px;
+                        stroked: false;
+                        icon-color: Theme.text-primary;
+                        path-data: "M5 5.5 H7.2 V18.5 H5 Z M18.5 6 L9.2 12 L18.5 18 Z";
+                        clicked => { root.skip-prev(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 54px;
+                        height: 54px;
+                        border-radius: 27px;
+                        background: pp-touch.has-hover ? #E6E6E6 : Theme.text-primary;
+                        pp-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-play(); }
+                        }
+                        IconGlyph {
+                            x: 15px;
+                            y: 15px;
+                            size: 24px;
+                            stroked: false;
+                            tint: Theme.bg-black;
+                            path-data: is-playing
+                                ? "M6.5 5 H10.3 V19 H6.5 Z M13.7 5 H17.5 V19 H13.7 Z"
+                                : "M7.5 5.2 L19 12 L7.5 18.8 Z";
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        size: 40px;
+                        glyph-size: 22px;
+                        stroked: false;
+                        icon-color: Theme.text-primary;
+                        path-data: "M16.8 5.5 H19 V18.5 H16.8 Z M5.5 6 L14.8 12 L5.5 18 Z";
+                        clicked => { root.skip-next(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        size: 36px;
+                        glyph-size: 19px;
+                        active: repeat-mode != 0;
+                        blended: true;
+                        icon-color: repeat-mode != 0 ? Theme.active-accent : Theme.text-secondary;
+                        path-data: repeat-mode == 2
+                            ? "M17 3.5 L20.5 7 L17 10.5 M4 11 V8.5 C4 7.4 4.9 6.5 6 6.5 H20 M7 20.5 L3.5 17 L7 13.5 M20 13 V15.5 C20 16.6 19.1 17.5 18 17.5 H4 M12 9.5 V15.5 M10.5 11 L12 9.5"
+                            : "M17 3.5 L20.5 7 L17 10.5 M4 11 V8.5 C4 7.4 4.9 6.5 6 6.5 H20 M7 20.5 L3.5 17 L7 13.5 M20 13 V15.5 C20 16.6 19.1 17.5 18 17.5 H4";
+                        clicked => { root.cycle-repeat(); }
+                    }
+                }
+            }
+        }
+
+        // Right: Seamlessly blended UP NEXT (no song count) and word-synced LYRICS (zero box!)
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 16px;
+
+            Rectangle {
+                height: 36px;
+                border-width: 0px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 28px;
+                    Rectangle {
+                        width: 84px;
+                        height: 36px;
+                        background: transparent;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-tab(0); }
+                        }
+                        Text {
+                            text: "UP NEXT";
+                            font-size: 13px;
+                            font-weight: 700;
+                            letter-spacing: 0.9px;
+                            color: expanded-tab == 0 ? Theme.text-primary : Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        if expanded-tab == 0 : Rectangle {
+                            y: parent.height - 2px;
+                            width: parent.width;
+                            height: 2px;
+                            background: Theme.text-primary;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 72px;
+                        height: 36px;
+                        background: transparent;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-tab(1); }
+                        }
+                        Text {
+                            text: "LYRICS";
+                            font-size: 13px;
+                            font-weight: 700;
+                            letter-spacing: 0.9px;
+                            color: expanded-tab == 1 ? Theme.text-primary : Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        if expanded-tab == 1 : Rectangle {
+                            y: parent.height - 2px;
+                            width: parent.width;
+                            height: 2px;
+                            background: Theme.text-primary;
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: #FFFFFF1E;
+                }
+            }
+
+            if expanded-tab == 0 : ListView {
+                vertical-stretch: 1;
+                for item[idx] in queue : Rectangle {
+                    height: 54px;
+                    border-radius: 8px;
+                    background: idx == current-queue-index ? #FFFFFF14 : (q-touch.has-hover ? #FFFFFF0D : transparent);
+                    q-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.jump-queue(idx); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            CoverTile { size: 38px; radius: 6px; img: item.cover; has-img: item.has-cover; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: item.title;
+                                font-size: 13.5px;
+                                font-weight: idx == current-queue-index ? 700 : 500;
+                                color: idx == current-queue-index ? Theme.active-accent : Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.artist;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            text: item.duration;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            if expanded-tab == 1 && !has-lyrics : Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+                Text {
+                    width: parent.width;
+                    text: "No synced lyrics loaded for this track yet.";
+                    font-size: 15px;
+                    font-weight: 500;
+                    color: Theme.text-secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            if expanded-tab == 1 && has-lyrics && lyric-rows.length == 0 : Flickable {
+                vertical-stretch: 1;
+                Text {
+                    width: parent.width - 16px;
+                    text: plain-lyrics;
+                    font-size: 18px;
+                    font-weight: 500;
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+            }
+
+            if expanded-tab == 1 && lyric-rows.length > 0 : lyrics-flick := Flickable {
+                vertical-stretch: 1;
+                property <length> target-y: root.lyrics-scroll-y;
+                content-y: -max(0px, min(self.target-y, max(0px, self.content-height - self.height)));
+                changed target-y => {
+                    self.content-y = -max(0px, min(self.target-y, max(0px, self.content-height - self.height)));
+                }
+
+                VerticalLayout {
+                    width: lyrics-flick.width;
+                    spacing: 12px;
+                    padding-top: 8px;
+                    padding-bottom: 64px;
+
+                    for row in lyric-rows : Rectangle {
+                        property <bool> is-active: row.line-idx == root.active-lyric-line;
+                        property <bool> is-past: root.active-lyric-line >= 0 && row.line-idx < root.active-lyric-line;
+                        height: 40px;
+                        border-radius: 8px;
+                        background: l-touch.has-hover ? #FFFFFF08 : transparent;
+
+                        l-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.seek-to-ms(row.start-ms); }
+                        }
+
+                        if row.has-words : HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 0px;
+                            alignment: start;
+
+                            for w in row.words : Rectangle {
+                                property <float> w-fill: is-past
+                                    ? 1.0
+                                    : (is-active
+                                        ? (w.word-idx < root.active-lyric-word
+                                            ? 1.0
+                                            : (w.word-idx == root.active-lyric-word ? clamp(root.active-lyric-word-frac, 0.0, 1.0) : 0.0))
+                                        : 0.0);
+                                height: 38px;
+                                width: word-base.preferred-width;
+                                background: transparent;
+
+                                word-base := Text {
+                                    x: 0px;
+                                    y: 0px;
+                                    height: parent.height;
+                                    text: w.text;
+                                    font-size: is-active ? 22px : 19px;
+                                    font-weight: is-active ? 700 : 600;
+                                    color: is-active ? #FFFFFF58 : (is-past ? #FFFFFF88 : #FFFFFF4A);
+                                    vertical-alignment: center;
+                                }
+
+                                if w-fill > 0.01 : Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    height: parent.height;
+                                    width: parent.width * clamp(w-fill, 0.0, 1.0);
+                                    clip: true;
+                                    background: transparent;
+
+                                    Text {
+                                        x: 0px;
+                                        y: 0px;
+                                        height: parent.height;
+                                        text: w.text;
+                                        font-size: is-active ? 22px : 19px;
+                                        font-weight: is-active ? 700 : 600;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+
+                        if !row.has-words : Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            text: row.plain-text;
+                            font-size: is-active ? 22px : 19px;
+                            font-weight: is-active ? 700 : 600;
+                            color: is-active ? Theme.text-primary : (is-past ? #FFFFFF8E : #FFFFFF4E);
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

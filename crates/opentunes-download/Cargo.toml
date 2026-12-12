@@ -1,0 +1,32 @@
+[package]
+name = "opentunes-download"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+opentunes-audio = { path = "../opentunes-audio" }
+opentunes-model = { path = "../opentunes-model" }
+async-trait.workspace = true
+bytes.workspace = true
+flacenc.workspace = true
+futures-util.workspace = true
+hound.workspace = true
+image.workspace = true
+lofty.workspace = true
+mousiki.workspace = true
+ogg.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rodio.workspace = true
+rusty_mp3.workspace = true
+serde.workspace = true
+symphonia.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

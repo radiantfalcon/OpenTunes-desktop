@@ -1,0 +1,171 @@
+name: OpenTunes Desktop Release
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_draft:
+        description: Create release as draft
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  release-windows:
+    name: Build Windows Release & Dark Setup Installer (< 100 MB)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify release tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $tagVer = $tag -replace '^(desktop-v|v)', ''
+          $cargoToml = Get-Content -Raw Cargo.toml
+          if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
+            $cargoVer = $matches[1]
+          } else {
+            Write-Error "Could not read version from Cargo.toml"
+            exit 1
+          }
+          if ($tagVer -ne $cargoVer) {
+            Write-Error "Tag version ($tagVer from $tag) does not match Cargo.toml version ($cargoVer)"
+            exit 1
+          }
+          Write-Host "Verified release tag $tag matches Cargo.toml v$cargoVer"
+
+      - name: Enforce clean-room naming hygiene
+        shell: pwsh
+        run: |
+          python -c @"
+          import pathlib, sys
+          codes = [
+              [115, 112, 111, 116, 105, 102, 121],
+              [121, 111, 117, 116, 117, 98, 101],
+              [121, 116, 45, 100, 108, 112],
+              [115, 112, 111, 116, 100, 108],
+              [102, 102, 109, 112, 101, 103],
+              [115, 111, 117, 110, 100, 99, 108, 111, 117, 100],
+              [100, 101, 101, 122, 101, 114],
+              [97, 112, 112, 108, 101, 32, 109, 117, 115, 105, 99],
+          ]
+          tokens = [bytes(c).decode("ascii") for c in codes]
+          skip = {"target", ".git", "node_modules"}
+          for p in pathlib.Path(".").rglob("*"):
+              if not p.is_file() or any(part in skip for part in p.parts):
+                  continue
+              text = (p.name + "\n" + p.read_bytes().decode("utf-8", errors="ignore")).lower()
+              for t in tokens:
+                  if t in text:
+                      print("Clean-room violation in", p, file=sys.stderr)
+                      sys.exit(1)
+          print("Clean-room scan passed (0 violations).")
+          "@
+
+      - name: Run workspace tests (including identity lock & updater tests)
+        shell: pwsh
+        env:
+          CARGO_INCREMENTAL: "0"
+        run: cargo test --workspace
+
+      - name: Build Windows release binary (OpenTunes.exe)
+        shell: pwsh
+        env:
+          CARGO_INCREMENTAL: "0"
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc -p opentunes-app
+          $exe = "target/x86_64-pc-windows-msvc/release/OpenTunes.exe"
+          if (-not (Test-Path $exe)) {
+            Write-Error "Missing compiled OpenTunes.exe"
+            exit 1
+          }
+          $mb = [math]::Round((Get-Item $exe).Length / 1MB, 2)
+          Write-Host "Built OpenTunes.exe ($mb MB)"
+
+      - name: Build Modern Dark Setup Installer (OpenTunes-Setup.exe) & enforce < 100 MB budget
+        shell: pwsh
+        env:
+          CARGO_INCREMENTAL: "0"
+          OPENTUNES_SIGNING_PRIVATE_KEY: ${{ secrets.OPENTUNES_SIGNING_PRIVATE_KEY }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "release-artifacts" | Out-Null
+          $cargoToml = Get-Content -Raw Cargo.toml
+          $ver = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $matches[1] } else { "1.0.0" }
+          $tag = if ($env:GITHUB_REF_NAME -match '^(desktop-v|v)') { $env:GITHUB_REF_NAME } else { "desktop-v$ver" }
+
+          $srcExe = (Resolve-Path "target/x86_64-pc-windows-msvc/release/OpenTunes.exe").Path
+          $env:OPENTUNES_PAYLOAD_EXE = $srcExe
+          cargo build --release --target x86_64-pc-windows-msvc -p opentunes-installer
+
+          $builtSetup = "target/x86_64-pc-windows-msvc/release/OpenTunes-Setup.exe"
+          $outExe = (Resolve-Path "release-artifacts").Path + "\OpenTunes-Setup.exe"
+          Copy-Item -Path $builtSetup -Destination $outExe -Force
+          if (-not (Test-Path $outExe)) {
+            Write-Error "Failed producing OpenTunes-Setup.exe."
+            exit 1
+          }
+          $len = (Get-Item $outExe).Length
+          $mb = [math]::Round($len / 1MB, 2)
+          Write-Host "Built modern dark installer: OpenTunes-Setup.exe ($mb MB)"
+          if ($len -ge 104857600) {
+            Write-Error "Installer exceeds 100 MB budget ($mb MB)."
+            exit 1
+          }
+
+          $sha = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash.ToLower()
+          $downloadUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/OpenTunes-Setup.exe"
+          $sigText = ""
+          if (-not [string]::IsNullOrWhiteSpace($env:OPENTUNES_SIGNING_PRIVATE_KEY) -and (Get-Command minisign -ErrorAction SilentlyContinue)) {
+            $keyFile = Join-Path $env:RUNNER_TEMP "opentunes.key"
+            Set-Content -Path $keyFile -Value $env:OPENTUNES_SIGNING_PRIVATE_KEY -NoNewline
+            minisign -Sm $outExe -s $keyFile -x "$outExe.minisig"
+            $sigText = (Get-Content -Path "$outExe.minisig" -Raw).Trim()
+            Remove-Item -Force $keyFile
+          }
+
+          $notesText = "OpenTunes Desktop $tag Windows release (Slint pure-CPU UI + pure-Rust audio/download core)."
+          $manifest = @{
+            version = $ver
+            download_url = $downloadUrl
+            sha256 = $sha
+            release_notes = $notesText
+            notes = $notesText
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              "windows-x86_64" = @{
+                url = $downloadUrl
+                sha256 = $sha
+                signature = $sigText
+              }
+            }
+          } | ConvertTo-Json -Depth 5
+          Set-Content -Path "release-artifacts/latest.json" -Value $manifest -Encoding utf8
+
+      - name: Publish GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/desktop-v') || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-artifacts/OpenTunes-Setup.exe
+            release-artifacts/latest.json
+          draft: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft == true }}
+          prerelease: false

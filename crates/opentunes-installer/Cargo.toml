@@ -1,0 +1,22 @@
+[package]
+name = "opentunes-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "OpenTunes-Setup"
+path = "src/main.rs"
+
+[dependencies]
+opentunes-model = { path = "../opentunes-model" }
+dirs.workspace = true
+flate2 = "1"
+image.workspace = true
+mimalloc.workspace = true
+rfd.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+flate2 = "1"
+slint-build.workspace = true

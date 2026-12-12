@@ -1,0 +1,96 @@
+// Shared pure-black theme tokens and typed UI data models for Slint CPU software renderer.
+
+export global Theme {
+    out property <color> bg-black: #000000;
+    out property <color> bg-sidebar: #060606;
+    out property <color> bg-bar: #0D0D0D;
+    out property <color> bg-card: #141414;
+    out property <color> bg-elevated: #1E1E1E;
+    out property <color> bg-hover: #222222;
+    out property <color> bg-pressed: #2C2C2C;
+    out property <color> border-subtle: #1E1E1E;
+    out property <color> border-card: #2A2A2A;
+    out property <color> border-focus: #FFFFFF;
+    out property <color> text-primary: #FFFFFF;
+    out property <color> text-secondary: #AAAAAA;
+    out property <color> text-faint: #717171;
+    out property <color> status-ok: #3EB464;
+    out property <color> status-warn: #E8A838;
+    out property <color> status-err: #EE5555;
+    out property <color> active-accent: #1DB954;
+}
+
+export struct SidebarPlaylistItem {
+    id: string,
+    title: string,
+    track-count: int,
+}
+
+export struct TrackItem {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    duration: string,
+    cover: image,
+    has-cover: bool,
+    is-downloaded: bool,
+    plays-label: string,
+}
+
+export struct PlaylistCardItem {
+    id: string,
+    title: string,
+    subtitle: string,
+    c0: image,
+    has-c0: bool,
+    c1: image,
+    has-c1: bool,
+    c2: image,
+    has-c2: bool,
+    c3: image,
+    has-c3: bool,
+}
+
+export struct SpeedDialCardItem {
+    id: string,
+    kind: int, // 0 = random dice, 1 = playlist, 2 = track
+    title: string,
+    subtitle: string,
+    playlist-id: string,
+    c0: image,
+    has-c0: bool,
+    c1: image,
+    has-c1: bool,
+    c2: image,
+    has-c2: bool,
+    c3: image,
+    has-c3: bool,
+}
+
+export struct DownloadTaskItem {
+    id: string,
+    title: string,
+    artist: string,
+    status-text: string,
+    status-kind: int, // 0 = active/neutral, 1 = ok, 2 = warn, 3 = err
+}
+
+export struct PickerPlaylistItem {
+    id: string,
+    title: string,
+    selected: bool,
+}
+
+export struct LyricWordItem {
+    word-idx: int,
+    text: string,
+}
+
+export struct LyricRowItem {
+    line-idx: int,
+    start-ms: int,
+    has-words: bool,
+    plain-text: string,
+    words: [LyricWordItem],
+}
