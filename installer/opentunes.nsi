@@ -17,9 +17,6 @@ Unicode True
 !ifndef SOURCE_EXE
   !define SOURCE_EXE "..\..\target\x86_64-pc-windows-msvc\release\OpenTunes.exe"
 !endif
-!ifndef ICON_FILE
-  !define ICON_FILE "..\assets\icons\icon.ico"
-!endif
 !ifndef OUT_FILE
   !define OUT_FILE "..\..\target\OpenTunes-Setup.exe"
 !endif
@@ -32,8 +29,12 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUnInstDetails show
-Icon "${ICON_FILE}"
-UninstallIcon "${ICON_FILE}"
+!ifdef ICON_FILE
+  !if /fileexists "${ICON_FILE}"
+    Icon "${ICON_FILE}"
+    UninstallIcon "${ICON_FILE}"
+  !endif
+!endif
 
 Page directory
 Page instfiles
@@ -50,13 +51,17 @@ Section "OpenTunes Desktop" SecMain
     nsExec::ExecToStack 'taskkill /IM "${EXECUTABLE_NAME}" /F'
 
   File "/oname=${EXECUTABLE_NAME}" "${SOURCE_EXE}"
-  File "/oname=icon.ico" "${ICON_FILE}"
+  !ifdef ICON_FILE
+    !if /fileexists "${ICON_FILE}"
+      File "/oname=icon.ico" "${ICON_FILE}"
+    !endif
+  !endif
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   ; Start Menu shortcut
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
-  CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${EXECUTABLE_NAME}" "" "$INSTDIR\icon.ico" 0
+  CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${EXECUTABLE_NAME}" "" "$INSTDIR\${EXECUTABLE_NAME}" 0
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall ${PRODUCT_NAME}.lnk" "$INSTDIR\Uninstall.exe"
 
   ; Registry keys preserving permanent upgrade identity without UAC elevation
@@ -65,7 +70,7 @@ Section "OpenTunes Desktop" SecMain
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${PRODUCT_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${PRODUCT_NAME}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${EXECUTABLE_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UpgradeGuid" "${UPGRADE_GUID}"

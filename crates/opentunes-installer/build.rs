@@ -15,7 +15,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=OPENTUNES_PAYLOAD_EXE");
 
     if target_os == "windows" {
-        embed_windows_icon(&manifest_dir, &out_dir);
+        embed_windows_icon(&out_dir);
     }
 
     let payload_src = find_payload_binary(&manifest_dir, &out_dir, &target_os);
@@ -82,10 +82,58 @@ fn compress_payload(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn embed_windows_icon(manifest_dir: &Path, out_dir: &Path) {
-    let icon_path = manifest_dir.join("../../assets/icons/icon.ico");
-    println!("cargo:rerun-if-changed={}", icon_path.display());
-    if !icon_path.is_file() {
+fn embed_windows_icon(out_dir: &Path) {
+    let icon_path = out_dir.join("opentunes_setup_generated.ico");
+    let size = 64usize;
+    let mut bgra = vec![0u8; size * size * 4];
+    let cx = (size as f32 - 1.0) / 2.0;
+    let cy = (size as f32 - 1.0) / 2.0;
+    let radius = 14.0f32;
+    let half = size as f32 / 2.0;
+    let bars: &[(f32, f32, f32)] = &[
+        (14.0, 4.0, 7.0),
+        (21.0, 4.0, 15.0),
+        (28.0, 4.0, 21.0),
+        (35.0, 4.0, 18.0),
+        (42.0, 4.0, 12.0),
+        (49.0, 4.0, 6.0),
+    ];
+    for y in 0..size {
+        for x in 0..size {
+            let fy = (size - 1 - y) as f32;
+            let fx = x as f32;
+            let dx = (fx - cx).abs() - (half - radius);
+            let dy = (fy - cy).abs() - (half - radius);
+            if dx.max(0.0).hypot(dy.max(0.0)) + dx.min(dy).min(0.0) - radius > 0.5 {
+                continue;
+            }
+            let idx = (y * size + x) * 4;
+            let in_bar = bars.iter().any(|&(bx, bw, bh)| fx >= bx && fx <= bx + bw && (fy - cy).abs() <= bh);
+            bgra[idx..idx + 4].copy_from_slice(if in_bar { &[255, 255, 255, 255] } else { &[9, 9, 11, 255] });
+        }
+    }
+    let and_size = (((size + 31) / 32) * 4) * size;
+    let dib_size = 40 + bgra.len() + and_size;
+    let mut ico = Vec::with_capacity(22 + dib_size);
+    ico.extend_from_slice(&0u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&[size as u8, size as u8, 0, 0]);
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&32u16.to_le_bytes());
+    ico.extend_from_slice(&(dib_size as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&40u32.to_le_bytes());
+    ico.extend_from_slice(&(size as i32).to_le_bytes());
+    ico.extend_from_slice(&((size * 2) as i32).to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&32u16.to_le_bytes());
+    ico.extend_from_slice(&0u32.to_le_bytes());
+    ico.extend_from_slice(&((bgra.len() + and_size) as u32).to_le_bytes());
+    ico.extend_from_slice(&[0u8; 16]);
+    ico.extend_from_slice(&bgra);
+    ico.extend(std::iter::repeat_n(0u8, and_size));
+    if fs::write(&icon_path, ico).is_err() {
         return;
     }
 

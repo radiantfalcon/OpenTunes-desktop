@@ -21,9 +21,78 @@ use std::sync::Arc;
 include!(concat!(env!("OUT_DIR"), "/payload_meta.rs"));
 
 static PAYLOAD_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/opentunes_payload.gz"));
-static ICON_ICO: &[u8] = include_bytes!("../../../assets/icons/icon.ico");
-static APP_LOGO_PNG: &[u8] = include_bytes!("../../../assets/icons/app-logo.png");
-static APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/icon.png");
+fn synthesized_rgba_icon(size: u32) -> Vec<u8> {
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    let cx = (size as f32 - 1.0) / 2.0;
+    let cy = (size as f32 - 1.0) / 2.0;
+    let radius = size as f32 * 0.22;
+    let half = size as f32 / 2.0;
+    let scale = size as f32 / 64.0;
+    let bars: &[(f32, f32, f32)] = &[
+        (14.0, 4.0, 7.0),
+        (21.0, 4.0, 15.0),
+        (28.0, 4.0, 21.0),
+        (35.0, 4.0, 18.0),
+        (42.0, 4.0, 12.0),
+        (49.0, 4.0, 6.0),
+    ];
+    for y in 0..size {
+        for x in 0..size {
+            let fx = x as f32;
+            let fy = y as f32;
+            let dx = (fx - cx).abs() - (half - radius);
+            let dy = (fy - cy).abs() - (half - radius);
+            if dx.max(0.0).hypot(dy.max(0.0)) + dx.min(dy).min(0.0) - radius > 0.5 {
+                continue;
+            }
+            let idx = ((y * size + x) * 4) as usize;
+            let in_bar = bars
+                .iter()
+                .any(|&(bx, bw, bh)| fx >= bx * scale && fx <= (bx + bw) * scale && (fy - cy).abs() <= bh * scale);
+            rgba[idx..idx + 4].copy_from_slice(if in_bar { &[255, 255, 255, 255] } else { &[9, 9, 11, 255] });
+        }
+    }
+    rgba
+}
+
+fn synthesized_ico_bytes() -> Vec<u8> {
+    let size = 64usize;
+    let rgba = synthesized_rgba_icon(size as u32);
+    let mut bgra = vec![0u8; size * size * 4];
+    for y in 0..size {
+        let src_y = size - 1 - y;
+        for x in 0..size {
+            let s = (src_y * size + x) * 4;
+            let d = (y * size + x) * 4;
+            bgra[d] = rgba[s + 2];
+            bgra[d + 1] = rgba[s + 1];
+            bgra[d + 2] = rgba[s];
+            bgra[d + 3] = rgba[s + 3];
+        }
+    }
+    let and_size = (((size + 31) / 32) * 4) * size;
+    let dib_size = 40 + bgra.len() + and_size;
+    let mut ico = Vec::with_capacity(22 + dib_size);
+    ico.extend_from_slice(&0u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&[size as u8, size as u8, 0, 0]);
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&32u16.to_le_bytes());
+    ico.extend_from_slice(&(dib_size as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&40u32.to_le_bytes());
+    ico.extend_from_slice(&(size as i32).to_le_bytes());
+    ico.extend_from_slice(&((size * 2) as i32).to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&32u16.to_le_bytes());
+    ico.extend_from_slice(&0u32.to_le_bytes());
+    ico.extend_from_slice(&((bgra.len() + and_size) as u32).to_le_bytes());
+    ico.extend_from_slice(&[0u8; 16]);
+    ico.extend_from_slice(&bgra);
+    ico.extend(std::iter::repeat_n(0u8, and_size));
+    ico
+}
 
 fn has_arg(flag: &str) -> bool {
     std::env::args()
@@ -57,19 +126,8 @@ fn parse_arg_value(flag: &str) -> Option<String> {
 }
 
 fn decode_logo_image() -> (Image, bool) {
-    let bytes = if APP_LOGO_PNG.is_empty() {
-        APP_ICON_PNG
-    } else {
-        APP_LOGO_PNG
-    };
-    let Ok(img) = image::load_from_memory(bytes) else {
-        return (Image::default(), false);
-    };
-    let rgba = img
-        .resize_to_fill(128, 128, image::imageops::FilterType::Lanczos3)
-        .to_rgba8();
-    let (w, h) = rgba.dimensions();
-    let px = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h);
+    let raw = synthesized_rgba_icon(128);
+    let px = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&raw, 128, 128);
     (Image::from_rgba8(px), true)
 }
 
@@ -93,10 +151,11 @@ fn run_silent_cli() -> i32 {
             create_desktop_shortcut: true,
             silent: true,
         };
+        let ico_bytes = synthesized_ico_bytes();
         match install_with_progress(
             PAYLOAD_GZ,
             UNCOMPRESSED_BYTES,
-            ICON_ICO,
+            &ico_bytes,
             self_exe.as_deref(),
             &cfg,
             |_, _| {},
@@ -176,10 +235,11 @@ fn wire_installer_callbacks(ui: &InstallerWindow) {
             let b_bg = b.clone();
             std::thread::spawn(move || {
                 let current_exe = std::env::current_exe().ok();
+                let ico_bytes = synthesized_ico_bytes();
                 let res = install_with_progress(
                     PAYLOAD_GZ,
                     UNCOMPRESSED_BYTES,
-                    ICON_ICO,
+                    &ico_bytes,
                     current_exe.as_deref(),
                     &cfg,
                     |p, msg| {
@@ -383,12 +443,9 @@ fn main() {
     ui.set_phase(if has_arg("--uninstall") { 4 } else { 0 });
 
     let _ = ui.window().with_winit_window(|win| {
-        if let Ok(img) = image::load_from_memory(APP_ICON_PNG) {
-            let rgba = img.into_rgba8();
-            let (w, h) = rgba.dimensions();
-            if let Ok(icon) = winit::window::Icon::from_rgba(rgba.into_raw(), w, h) {
-                win.set_window_icon(Some(icon));
-            }
+        let icon_rgba = synthesized_rgba_icon(64);
+        if let Ok(icon) = winit::window::Icon::from_rgba(icon_rgba, 64, 64) {
+            win.set_window_icon(Some(icon));
         }
         if let Some(mon) = win.current_monitor().or_else(|| win.available_monitors().next()) {
             let mpos = mon.position();

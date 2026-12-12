@@ -27,7 +27,44 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-static APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/icon.png");
+fn synthesized_window_icon_rgba(size: u32) -> Vec<u8> {
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    let cx = (size as f32 - 1.0) / 2.0;
+    let cy = (size as f32 - 1.0) / 2.0;
+    let radius = size as f32 * 0.22;
+    let half = size as f32 / 2.0;
+    let scale = size as f32 / 64.0;
+    let bars: &[(f32, f32, f32)] = &[
+        (14.0, 4.0, 7.0),
+        (21.0, 4.0, 15.0),
+        (28.0, 4.0, 21.0),
+        (35.0, 4.0, 18.0),
+        (42.0, 4.0, 12.0),
+        (49.0, 4.0, 6.0),
+    ];
+    for y in 0..size {
+        for x in 0..size {
+            let fx = x as f32;
+            let fy = y as f32;
+            let dx = (fx - cx).abs() - (half - radius);
+            let dy = (fy - cy).abs() - (half - radius);
+            let outside = dx.max(0.0).hypot(dy.max(0.0)) + dx.min(dy).min(0.0) - radius;
+            let idx = ((y * size + x) * 4) as usize;
+            if outside > 0.5 {
+                continue;
+            }
+            let in_bar = bars.iter().any(|&(bx, bw, bh)| {
+                fx >= bx * scale && fx <= (bx + bw) * scale && (fy - cy).abs() <= bh * scale
+            });
+            if in_bar {
+                rgba[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+            } else {
+                rgba[idx..idx + 4].copy_from_slice(&[9, 9, 11, 255]);
+            }
+        }
+    }
+    rgba
+}
 
 fn lookup_track_in_list(list: &[TrackMetadata], idx: i32) -> Option<TrackMetadata> {
     usize::try_from(idx).ok().and_then(|i| list.get(i).cloned())
@@ -873,12 +910,9 @@ fn wire_ui_callbacks(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
 
 fn configure_frameless_window(ui: &MainWindow) {
     let _ = ui.window().with_winit_window(|win| {
-        if let Ok(img) = image::load_from_memory(APP_ICON_PNG) {
-            let rgba = img.into_rgba8();
-            let (w, h) = rgba.dimensions();
-            if let Ok(icon) = winit::window::Icon::from_rgba(rgba.into_raw(), w, h) {
-                win.set_window_icon(Some(icon));
-            }
+        let icon_rgba = synthesized_window_icon_rgba(64);
+        if let Ok(icon) = winit::window::Icon::from_rgba(icon_rgba, 64, 64) {
+            win.set_window_icon(Some(icon));
         }
 
         // Clamp startup window dimensions and position strictly within active monitor bounds
