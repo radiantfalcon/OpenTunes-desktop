@@ -102,6 +102,7 @@ jobs:
           Write-Host "Built OpenTunes.exe ($mb MB)"
 
       - name: Build Modern Dark Setup Installer (OpenTunes-Setup.exe) & enforce < 100 MB budget
+        id: pkg
         shell: pwsh
         env:
           CARGO_INCREMENTAL: "0"
@@ -111,6 +112,7 @@ jobs:
           $cargoToml = Get-Content -Raw Cargo.toml
           $ver = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $matches[1] } else { "1.0.0" }
           $tag = if ($env:GITHUB_REF_NAME -match '^(desktop-v|v)') { $env:GITHUB_REF_NAME } else { "desktop-v$ver" }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tag"
 
           $srcExe = (Resolve-Path "target/x86_64-pc-windows-msvc/release/OpenTunes.exe").Path
           $env:OPENTUNES_PAYLOAD_EXE = $srcExe
@@ -164,6 +166,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/desktop-v') || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
           files: |
             release-artifacts/OpenTunes-Setup.exe
             release-artifacts/latest.json

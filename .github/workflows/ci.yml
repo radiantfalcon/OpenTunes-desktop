@@ -6,26 +6,21 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  windows-verify:
-    name: Verify Identity Lock, Clean-Room Hygiene & Workspace Tests
-    runs-on: windows-latest
+  clean-room:
+    name: Clean-Room Hygiene Check
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable (MSVC)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Restore Rust cache
-        uses: Swatinem/rust-cache@v2
-
       - name: Enforce clean-room naming hygiene
-        shell: pwsh
         run: |
-          python -c @"
+          python3 - <<'PY'
           import pathlib, sys
           codes = [
               [115, 112, 111, 116, 105, 102, 121],
@@ -48,13 +43,47 @@ jobs:
                       print("Clean-room violation in", p, file=sys.stderr)
                       sys.exit(1)
           print("Clean-room scan passed (0 violations).")
-          "@
+          PY
+
+  test-windows:
+    name: Windows Identity Lock, Updater & Workspace Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-test
 
       - name: Run workspace, identity lock, updater & installer tests
         shell: pwsh
         env:
           CARGO_INCREMENTAL: "0"
         run: cargo test --workspace
+
+  release-check-windows:
+    name: Windows Release Compilation Check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-release-check
 
       - name: Verify release compilation
         shell: pwsh
