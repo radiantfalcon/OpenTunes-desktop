@@ -172,6 +172,29 @@ pub fn install_with_progress<F>(
     icon_ico: &[u8],
     current_exe: Option<&Path>,
     cfg: &InstallConfig,
+    on_progress: F,
+) -> Result<InstallReceipt, String>
+where
+    F: FnMut(f32, &str),
+{
+    install_with_progress_opts(
+        payload_gz,
+        uncompressed_hint,
+        icon_ico,
+        current_exe,
+        cfg,
+        true,
+        on_progress,
+    )
+}
+
+fn install_with_progress_opts<F>(
+    payload_gz: &[u8],
+    uncompressed_hint: u64,
+    icon_ico: &[u8],
+    current_exe: Option<&Path>,
+    cfg: &InstallConfig,
+    apply_os_integrations: bool,
     mut on_progress: F,
 ) -> Result<InstallReceipt, String>
 where
@@ -193,7 +216,9 @@ where
     let uninstall_path = cfg.install_dir.join("Uninstall.exe");
 
     on_progress(0.16, "Closing active OpenTunes instance...");
-    stop_running_app();
+    if apply_os_integrations {
+        stop_running_app();
+    }
 
     on_progress(0.24, "Extracting OpenTunes...");
     let tmp_exe = cfg.install_dir.join("OpenTunes.exe.tmp");
@@ -246,8 +271,10 @@ where
     }
 
     on_progress(0.92, "Registering Windows shortcuts & app metadata...");
-    register_windows_metadata(&cfg.install_dir, &ico_path, &uninstall_path, written)?;
-    create_windows_shortcuts(&cfg.install_dir, &exe_path, &ico_path, &uninstall_path, cfg.create_desktop_shortcut);
+    if apply_os_integrations {
+        register_windows_metadata(&cfg.install_dir, &ico_path, &uninstall_path, written)?;
+        create_windows_shortcuts(&cfg.install_dir, &exe_path, &ico_path, &uninstall_path, cfg.create_desktop_shortcut);
+    }
 
     on_progress(1.0, "OpenTunes installed successfully.");
     Ok(InstallReceipt {
@@ -260,13 +287,27 @@ where
 pub fn uninstall_with_progress<F>(
     install_dir: &Path,
     current_exe: Option<&Path>,
+    on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(f32, &str),
+{
+    uninstall_with_progress_opts(install_dir, current_exe, true, on_progress)
+}
+
+fn uninstall_with_progress_opts<F>(
+    install_dir: &Path,
+    current_exe: Option<&Path>,
+    apply_os_integrations: bool,
     mut on_progress: F,
 ) -> Result<(), String>
 where
     F: FnMut(f32, &str),
 {
     on_progress(0.15, "Closing running OpenTunes instance...");
-    stop_running_app();
+    if apply_os_integrations {
+        stop_running_app();
+    }
 
     on_progress(0.45, "Removing OpenTunes executable & icons...");
     let exe_path = install_dir.join("OpenTunes.exe");
@@ -276,8 +317,10 @@ where
     let _ = fs::remove_file(&ico_path);
 
     on_progress(0.75, "Cleaning Start Menu shortcuts & Registry keys...");
-    remove_windows_shortcuts();
-    remove_windows_registry();
+    if apply_os_integrations {
+        remove_windows_shortcuts();
+        remove_windows_registry();
+    }
 
     // Remove the install folder only if empty so user library.db and cache remain untouched.
     let _ = fs::remove_dir(install_dir);
@@ -556,12 +599,13 @@ mod tests {
         };
 
         let mut stages = Vec::new();
-        let receipt = install_with_progress(
+        let receipt = install_with_progress_opts(
             &gz,
             fake_exe.len() as u64,
             b"ICO",
             None,
             &cfg,
+            false,
             |p, msg| stages.push((p, msg.to_string())),
         )
         .expect("install succeeds");
@@ -574,7 +618,7 @@ mod tests {
         assert_eq!(fs::read(tmp.join("cache/artwork/t1.jpg")).unwrap(), b"cover-bytes");
 
         // Uninstall must remove binaries while keeping library.db & cache intact!
-        uninstall_with_progress(&tmp, None, |_, _| {}).expect("uninstall succeeds");
+        uninstall_with_progress_opts(&tmp, None, false, |_, _| {}).expect("uninstall succeeds");
         assert!(!tmp.join("OpenTunes.exe").exists());
         assert!(!tmp.join("icon.ico").exists());
         assert!(db_path.is_file());
@@ -628,11 +672,11 @@ mod tests {
             create_desktop_shortcut: false,
             silent: true,
         };
-        install_with_progress(&gz1, 16, b"ICO1", None, &cfg, |_, _| {}).unwrap();
+        install_with_progress_opts(&gz1, 16, b"ICO1", None, &cfg, false, |_, _| {}).unwrap();
         assert_eq!(fs::read(tmp.join("OpenTunes.exe")).unwrap(), b"OPENTUNES-V1-BIN");
 
         let gz2 = make_gzip_bytes(b"OPENTUNES-V2-BIN");
-        install_with_progress(&gz2, 16, b"ICO2", None, &cfg, |_, _| {}).unwrap();
+        install_with_progress_opts(&gz2, 16, b"ICO2", None, &cfg, false, |_, _| {}).unwrap();
         assert_eq!(fs::read(tmp.join("OpenTunes.exe")).unwrap(), b"OPENTUNES-V2-BIN");
         assert_eq!(fs::read(&db).unwrap(), b"SQLite-user-db-v1");
         assert_eq!(fs::read(&track).unwrap(), b"audio-bytes");

@@ -15,4 +15,4 @@ cargo build --release -p opentunes-app
 ```
 
 ## License
-MIT
+GPL-3.0-only

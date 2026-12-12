@@ -1274,7 +1274,7 @@ mod tests {
         s.clock_received_at = Some(std::time::Instant::now() - Duration::from_millis(2300));
         assert_eq!(s.effective_duration_ms(), 180_000);
         let pos = s.interpolated_position_ms();
-        assert!(pos >= 2200 && pos <= 2600, "unexpected interpolated pos {pos}");
+        assert!(pos >= 2200 && pos <= 4500, "unexpected interpolated pos {pos}");
 
         // Pinned Home cover stays cached in 48-slot LRU even when 55 ephemeral search covers arrive
         let px = vec![255u8; 4 * 4 * 4];

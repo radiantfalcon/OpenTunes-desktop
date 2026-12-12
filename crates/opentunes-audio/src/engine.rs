@@ -1552,7 +1552,7 @@ mod tests {
             Client::new(),
             Some(resolver.clone()),
             PlaybackEngineConfig {
-                prewarm_settle_ms: 280,
+                prewarm_settle_ms: 450,
                 prefer_headless_audio: true,
                 smtc: MediaControlsConfig {
                     headless_fallback: true,
@@ -1577,18 +1577,23 @@ mod tests {
             .await
             .expect("play playlist");
 
-        // Rapidly jump before 280ms settles -> intermediate pre-warm must be cancelled/debounced.
+        // Rapidly jump before settle -> intermediate pre-warm must be cancelled/debounced.
         tokio::time::sleep(Duration::from_millis(60)).await;
         engine.jump_to_index(2).await.expect("jump 2");
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert_eq!(
             resolver.call_count(),
             0,
-            "pre-warm must not fire before 280ms settle"
+            "pre-warm must not fire before settle delay"
         );
 
-        // Wait past 280ms settle -> index 3 ("remote-next-b") is next linearly.
-        tokio::time::sleep(Duration::from_millis(360)).await;
+        // Poll generously beyond settle delay so loaded CI scheduler jitter never flakes.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1600);
+        while tokio::time::Instant::now() < deadline
+            && resolver.calls_for("remote-next-b").is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
         assert_eq!(resolver.calls_for("remote-next-a"), Vec::<bool>::new());
         assert_eq!(resolver.calls_for("remote-next-b"), vec![false]);
 
