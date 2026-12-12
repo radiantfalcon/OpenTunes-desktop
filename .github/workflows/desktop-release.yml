@@ -1,4 +1,4 @@
-name: OpenTunes Desktop Release
+name: Release
 
 on:
   push:
@@ -17,24 +17,24 @@ permissions:
   contents: read
 
 jobs:
-  release-windows:
-    name: Build Windows Release & Dark Setup Installer (< 100 MB)
+  release:
+    name: Windows build
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable (MSVC)
+      - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Restore Rust cache
+      - name: Restore cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Verify release tag matches Cargo.toml version
+      - name: Verify tag version
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
@@ -51,9 +51,9 @@ jobs:
             Write-Error "Tag version ($tagVer from $tag) does not match Cargo.toml version ($cargoVer)"
             exit 1
           }
-          Write-Host "Verified release tag $tag matches Cargo.toml v$cargoVer"
+          Write-Host "Tag $tag matches Cargo.toml v$cargoVer"
 
-      - name: Enforce clean-room naming hygiene
+      - name: Check naming
         shell: pwsh
         run: |
           python -c @"
@@ -76,18 +76,18 @@ jobs:
               text = (p.name + "\n" + p.read_bytes().decode("utf-8", errors="ignore")).lower()
               for t in tokens:
                   if t in text:
-                      print("Clean-room violation in", p, file=sys.stderr)
+                      print("Naming issue in", p, file=sys.stderr)
                       sys.exit(1)
-          print("Clean-room scan passed (0 violations).")
+          print("OK")
           "@
 
-      - name: Run workspace tests (including identity lock & updater tests)
+      - name: Run tests
         shell: pwsh
         env:
           CARGO_INCREMENTAL: "0"
         run: cargo test --workspace
 
-      - name: Build Windows release binary (OpenTunes.exe)
+      - name: Build app
         shell: pwsh
         env:
           CARGO_INCREMENTAL: "0"
@@ -101,7 +101,7 @@ jobs:
           $mb = [math]::Round((Get-Item $exe).Length / 1MB, 2)
           Write-Host "Built OpenTunes.exe ($mb MB)"
 
-      - name: Build Modern Dark Setup Installer (OpenTunes-Setup.exe) & enforce < 100 MB budget
+      - name: Build installer
         id: pkg
         shell: pwsh
         env:
@@ -127,9 +127,9 @@ jobs:
           }
           $len = (Get-Item $outExe).Length
           $mb = [math]::Round($len / 1MB, 2)
-          Write-Host "Built modern dark installer: OpenTunes-Setup.exe ($mb MB)"
+          Write-Host "Built OpenTunes-Setup.exe ($mb MB)"
           if ($len -ge 104857600) {
-            Write-Error "Installer exceeds 100 MB budget ($mb MB)."
+            Write-Error "Installer exceeds 100 MB limit ($mb MB)."
             exit 1
           }
 
@@ -144,7 +144,7 @@ jobs:
             Remove-Item -Force $keyFile
           }
 
-          $notesText = "OpenTunes Desktop $tag Windows release (Slint pure-CPU UI + pure-Rust audio/download core)."
+          $notesText = "OpenTunes Desktop $tag for Windows."
           $manifest = @{
             version = $ver
             download_url = $downloadUrl
@@ -162,7 +162,7 @@ jobs:
           } | ConvertTo-Json -Depth 5
           Set-Content -Path "release-artifacts/latest.json" -Value $manifest -Encoding utf8
 
-      - name: Publish GitHub Release assets
+      - name: Publish release
         if: startsWith(github.ref, 'refs/tags/desktop-v') || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:

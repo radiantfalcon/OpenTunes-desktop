@@ -1,4 +1,4 @@
-name: OpenTunes Desktop CI
+name: CI
 
 on:
   push:
@@ -11,14 +11,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  clean-room:
-    name: Clean-Room Hygiene Check
+  check:
+    name: Naming check
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Enforce clean-room naming hygiene
+      - name: Check naming
         run: |
           python3 - <<'PY'
           import pathlib, sys
@@ -40,52 +40,52 @@ jobs:
               text = (p.name + "\n" + p.read_bytes().decode("utf-8", errors="ignore")).lower()
               for t in tokens:
                   if t in text:
-                      print("Clean-room violation in", p, file=sys.stderr)
+                      print("Naming issue in", p, file=sys.stderr)
                       sys.exit(1)
-          print("Clean-room scan passed (0 violations).")
+          print("OK")
           PY
 
   test-windows:
-    name: Windows Identity Lock, Updater & Workspace Tests
+    name: Windows tests
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable (MSVC)
+      - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Restore Rust cache
+      - name: Restore cache
         uses: Swatinem/rust-cache@v2
         with:
           key: windows-test
 
-      - name: Run workspace, identity lock, updater & installer tests
+      - name: Run tests
         shell: pwsh
         env:
           CARGO_INCREMENTAL: "0"
         run: cargo test --workspace
 
   release-check-windows:
-    name: Windows Release Compilation Check
+    name: Release check
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable (MSVC)
+      - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Restore Rust cache
+      - name: Restore cache
         uses: Swatinem/rust-cache@v2
         with:
           key: windows-release-check
 
-      - name: Verify release compilation
+      - name: Check release build
         shell: pwsh
         env:
           CARGO_INCREMENTAL: "0"
