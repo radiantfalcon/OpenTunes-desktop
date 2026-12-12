@@ -1,18 +1,20 @@
 # OpenTunes Desktop
 
-Pure-Rust desktop music player and library manager built with Slint (pure-CPU software renderer).
+OpenTunes Desktop is a music player and downloader for Windows written in Rust.
 
-## Features
-- Instant live streaming and local offline playback
-- Concurrent track & playlist downloads with synced `.lrc` lyrics and cover art tagging
-- SQLite-backed playlists, Speed Dial, Most Repeated, drag-to-reorder, and interactive word-synced lyrics
-- Modern dark per-user Windows installer (`OpenTunes-Setup.exe`) and seamless in-place updates
+You can search for tracks and stream them directly, or paste song and playlist links to save music to your computer. Downloads run in the background, add album art and metadata tags, and save synced lyrics alongside the audio files. Your playlists and offline tracks stay stored locally, and updates can be installed from Settings.
 
-## Build & Test
+## Install
+
+Download `OpenTunes-Setup.exe` from the [releases page](https://github.com/radiantfalcon/OpenTunes-desktop/releases) and run it. Updating replaces the application files while keeping your playlists and downloaded music intact.
+
+## Build from source
+
 ```bash
 cargo test --workspace
 cargo build --release -p opentunes-app
 ```
 
 ## License
-GPL-3.0-only
+
+GPL-3.0-only. See [LICENSE](LICENSE).
