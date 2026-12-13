@@ -52,28 +52,28 @@
 <h2 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/screenshots-dark.svg"><img src="docs/icons/screenshots-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Screenshots</h2>
 
 <p align="center">
-  <img src="docs/cards/01-home.webp" alt="Home and Speed Dial" width="48%">
-  <img src="docs/cards/02-search.webp" alt="Instant catalog search" width="48%">
+  <img src="docs/cards/01-home.webp" alt="Quick picks and recent mixes" width="48%">
+  <img src="docs/cards/02-search.webp" alt="Instant search and streaming" width="48%">
 <br>
   <img src="docs/cards/03-lyrics.webp" alt="Expanded player and lyrics" width="48%">
-  <img src="docs/cards/04-library.webp" alt="Local SQLite library" width="48%">
+  <img src="docs/cards/04-library.webp" alt="Offline library" width="48%">
 <br>
   <img src="docs/cards/05-playlist.webp" alt="Playlist management" width="48%">
-  <img src="docs/cards/06-settings.webp" alt="Pure-Rust audio and tags" width="48%">
+  <img src="docs/cards/06-settings.webp" alt="Formats, bitrates and updates" width="48%">
 </p>
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/star-dark.svg"><img src="docs/icons/star-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Features
 
 | Feature | What it does |
 |---|---|
-| **Pure-Rust audio & streaming** | Streams progressive HTTP ranges and decodes audio directly in memory via `rodio` and `symphonia` with stream pre-warming and disk caching |
-| **Five formats, zero external tools** | Encodes `MP3`, `FLAC`, `Opus`, `WAV`, and `M4A` natively using `rusty_mp3`, `flacenc`, `mousiki`, `hound`, and `ogg`, and embeds cover art and tags with `lofty` |
-| **Instant catalog search & links** | Press `Ctrl+K` or use the top bar to search tracks or paste a track, album, or playlist URL for quick playback or batch downloading |
-| **Concurrent download manager** | Runs 1 to 5 background download workers with live speed, per-track progress, pause/resume/cancel controls, and `.lrc` sidecar export |
-| **Expanded player & synced lyrics** | Adapts the backdrop color to album artwork, includes an `Up Next` queue, highlights line and word-level lyrics, and lets you click any lyric line to seek |
-| **Local SQLite WAL library** | Automatically scans your download folder, groups subfolder playlists into four-cover mosaics, tracks `Most repeated` plays, and supports drag-to-reorder |
-| **Lightweight Slint UI & SMTC** | Renders cleanly on CPU with `mimalloc` (`< 100 MB` binary and installer budget) and integrates with Windows System Media Transport Controls via `souvlaki` |
-| **Signed in-app updates** | Checks `latest.json` from Settings, verifies SHA-256 and `minisign` signatures, and upgrades cleanly while preserving your playlists and music |
+| **Fast streaming & playback** | Streams and decodes audio directly in memory with track pre-warming and disk caching |
+| **Five formats, zero external tools** | Encodes `MP3`, `FLAC`, `Opus`, `WAV`, and `M4A` natively and embeds cover art and metadata tags |
+| **Instant search and streaming** | Press `Ctrl+K` or use the top bar to search songs or paste a track, album, or playlist link |
+| **Concurrent download manager** | Runs 1 to 5 parallel workers with live speed, pause/resume/cancel controls, and `.lrc` sidecar export |
+| **Expanded player & lyrics** | Adapts the backdrop color to album art, includes an `Up Next` queue, highlights line and word-level lyrics, and lets you click any line to seek |
+| **Offline library & playlists** | Scans your music folder automatically, builds four-cover playlist grids, tracks `Most repeated` plays, and supports drag-to-reorder |
+| **Small footprint & media keys** | Stays under 100 MB with native Windows System Media Transport Controls |
+| **Signed in-app updates** | Checks `latest.json` from Settings, verifies SHA-256 and `minisign` signatures, and upgrades cleanly while keeping your playlists and music |
 
 <p align="center">
   <img src="docs/wave-loop.webp" alt="" width="100%">
