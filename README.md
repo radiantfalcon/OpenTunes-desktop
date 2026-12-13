@@ -28,11 +28,13 @@
 <p align="center">
   <a href="https://github.com/radiantfalcon/OpenTunes-desktop/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
-  <a href="#features">Features</a>
+  <a href="#-screenshots">Screenshots</a>
   &nbsp;·&nbsp;
-  <a href="#cli-usage">CLI</a>
+  <a href="#-features">Features</a>
   &nbsp;·&nbsp;
-  <a href="#build-it-yourself">Build</a>
+  <a href="#-cli-usage">CLI</a>
+  &nbsp;·&nbsp;
+  <a href="#-build-it-yourself">Build</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/radiantfalcon/OpenTunes">Android App</a>
   &nbsp;·&nbsp;
