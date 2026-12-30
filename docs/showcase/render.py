@@ -1,6 +1,7 @@
 """Run with Pillow from repo root. Edit the Markdown inside README's details first."""
 
 import base64
+import hashlib
 import io
 import math
 import re
@@ -62,7 +63,11 @@ def background(viewport, x, y, w, h):
     rows = math.ceil((y + h) / pitch) - top
     # Bend the sample coordinates gradually along the page. Reflected
     # sampling extends the source without jumping back to its first row.
+    # GitHub can start, pause and resume neighboring images independently.
+    # Blend toward a common sample at each cut, keeping the texture intact
+    # even when adjacent animations are at opposite ends of the loop.
     samples = []
+    weights = []
     for v in range(top, top + rows):
         drift = 23 * math.sin(v / 43) + 13 * math.sin(v / 17)
         for u in range(left, left + cols):
@@ -74,14 +79,28 @@ def background(viewport, x, y, w, h):
                 70,
             )
             samples.append(sy * 133 + sx)
+            edge = min(v - top, top + rows - 1 - v)
+            if x > 0:
+                edge = min(edge, u - left)
+            if x + w < viewport:
+                edge = min(edge, left + cols - 1 - u)
+            t = min(1, edge / max(2, min(12, rows // 2, cols // 2)))
+            weights.append(round(255 * t * t * (3 - 2 * t)))
 
-    strip = Image.new("P", (cols, rows * 48))
-    palette = sheet.getpalette()
-    if desktop:
-        palette = [max(0, min(255, 2 * (v - 12))) for v in palette]
-    strip.putpalette(palette)
-    pixels = sheet.tobytes()
-    strip.putdata([pixels[i * 71 * 133 + k] for i in range(48) for k in samples])
+    mono = sheet.convert("L").point(lambda v: max(0, min(255, 2 * (v - 12))))
+    pixels = mono.tobytes()
+
+    def sample(frame):
+        start = frame * 71 * 133
+        return Image.frombytes(
+            "L", (cols, rows), bytes(pixels[start + k] for k in samples)
+        )
+
+    fixed = sample(24)
+    mask = Image.frombytes("L", (cols, rows), bytes(weights))
+    strip = Image.new("L", (cols, rows * 48))
+    for frame in range(48):
+        strip.paste(Image.composite(sample(frame), fixed, mask), (0, frame * rows))
     buf = io.BytesIO()
     strip.save(buf, "PNG")
     data = base64.b64encode(buf.getvalue()).decode()
@@ -120,9 +139,10 @@ def picture(key, alt, draw, width=100, link=None):
         path = root / f"{key}{suffix}.svg"
         field = background(viewport, x, y, w, h)
         path.write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="{bg}"/>{field}{art}</svg>\n'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" preserveAspectRatio="none" width="{w}" height="{h}"><rect width="100%" height="100%" fill="{bg}"/>{field}{art}</svg>\n'
         )
-        paths.append(path)
+        revision = hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+        paths.append(f"{path}?v={revision}")
     tag = f'<picture><source media="(max-width: 800px)" srcset="{paths[1]}"><img align="top" width="{width}%" src="{paths[0]}" alt="{escape(alt)}"></picture>'
     output.append(f'<a href="{link}">{tag}</a>' if link else tag)
 
@@ -198,7 +218,9 @@ def panel(w, m):
 def button(w, m):
     h = 50 if m else 65
     color = accent if label == "Download" else bg
-    art = f'<rect width="{w}" height="{h}" fill="{color}" fill-opacity="{0.86 if color == accent else 0.12}" stroke="{accent}" stroke-opacity=".25"/>'
+    art = ""
+    if label == "Download":
+        art = f'<rect x="1" y="{h / 2 - 15}" width="{w - 2}" height="30" rx="15" fill="{accent}"/>'
     return (
         h,
         art
