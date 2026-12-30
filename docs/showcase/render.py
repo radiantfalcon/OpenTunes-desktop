@@ -48,26 +48,31 @@ def background(w, h, opacity):
     # Crop each sampled frame before embedding so small panels stay lightweight.
     rows = min(71, (h + 5) // 6)
     cols = min(133, (w + 5) // 6)
+    # Reflect long panels at the tile boundary to avoid a horizontal seam.
+    height = rows
+    if h > 426:
+        rows *= 2
+    left = (133 - cols) // 2
     strip = Image.new("P", (cols, 48 * rows))
-    strip.putpalette(sheet.getpalette())
+    # Mono peaks at 143/255. Expand the sampled range before masking.
+    strip.putpalette([max(0, min(255, 2 * (v - 12))) for v in sheet.getpalette()])
     for i in range(48):
-        strip.paste(sheet.crop((0, i * 71, cols, i * 71 + rows)), (0, i * rows))
+        tile = sheet.crop((left, i * 71, left + cols, i * 71 + height))
+        strip.paste(tile, (0, i * rows))
+        if height < rows:
+            strip.paste(tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM), (0, i * rows + height))
     buf = io.BytesIO()
     strip.save(buf, "PNG", bits=8)
     data = base64.b64encode(buf.getvalue()).decode()
-    cell = (
-        '<path d="M2 1h2v1H2zM1 2h1v2H1zM4 2h1v2H4zM2 4h2v1H2z"/>'
-        if desktop
-        else '<rect x="1" y="1" width="4" height="4"/>'
-    )
+    cell = '<path d="M2 0h2v1H2zM1 1h1v3H1zM4 1h1v3H4zM2 4h2v1H2z"/>'
     return f"""<defs>
 <pattern id="grid" width="6" height="6" patternUnits="userSpaceOnUse"><g fill="white">{cell}</g></pattern>
 <mask id="mesh"><rect width="100%" height="100%" fill="url(#grid)"/></mask>
-<linearGradient id="fade"><stop stop-color="{bg}" stop-opacity=".99"/><stop offset=".48" stop-color="{bg}" stop-opacity=".86"/><stop offset="1" stop-color="{bg}" stop-opacity=".04"/></linearGradient>
+<linearGradient id="fade"><stop stop-color="{bg}" stop-opacity=".58"/><stop offset=".56" stop-color="{bg}" stop-opacity=".64"/><stop offset="1" stop-color="{bg}" stop-opacity=".04"/></linearGradient>
 <pattern id="field" width="{w}" height="{rows * 6}" patternUnits="userSpaceOnUse">
-<image width="{w}" height="{rows * 6 * 48}" preserveAspectRatio="none" style="image-rendering:pixelated" href="data:image/png;base64,{data}"/>
+<image class="flow" width="{w}" height="{rows * 6 * 48}" preserveAspectRatio="none" style="image-rendering:pixelated" href="data:image/png;base64,{data}"/>
 </pattern></defs>
-<style>@media(prefers-reduced-motion:no-preference){{image{{animation:flow 7s steps(47,end) infinite alternate}}@keyframes flow{{to{{transform:translateY(-{rows * 6 * 47}px)}}}}}}</style>
+<style>text:not([fill="{bg}"]){{paint-order:stroke;stroke:{bg};stroke-width:2px;stroke-linejoin:round}}@media(prefers-reduced-motion:no-preference){{.flow{{animation:flow 4s steps(47,end) infinite alternate}}@keyframes flow{{to{{transform:translateY(-{rows * 6 * 47}px)}}}}}}</style>
 <rect width="100%" height="100%" mask="url(#mesh)" fill="url(#field)" opacity="{opacity}"/>
 <rect width="100%" height="100%" fill="url(#fade)"/>"""
 
@@ -152,13 +157,13 @@ def panel(w, m):
                 700 if bold else 400,
                 mono=code,
             )
-    return y + 32, art, 0.46 if not lines else 0.17
+    return y + 32, art, 0.95 if not lines else 0.76
 
 
 def button(w, m):
     h = 50 if m else 65
     color = accent if label == "Download" else bg
-    art = f'<rect width="{w}" height="{h}" fill="{color}" stroke="{accent}" stroke-opacity=".25"/>'
+    art = f'<rect width="{w}" height="{h}" fill="{color}" fill-opacity="{0.86 if color == accent else 0.12}" stroke="{accent}" stroke-opacity=".25"/>'
     return (
         h,
         art
@@ -171,7 +176,7 @@ def button(w, m):
             700,
             True,
         ),
-        0,
+        0.68,
     )
 
 
@@ -207,10 +212,17 @@ for i, (path, alt) in enumerate(shots):
         kicker = "02   /   SELECT A SCREENSHOT TO EXPAND"
         lines = []
         picture("gallery" + str(i), title, panel)
-    width = 50 if desktop else (100 if i >= 6 else [33, 34, 33][i % 3])
-    output.append(
-        f'<a href="{root}/{i + 1}.md"><img align="top" width="{width}%" src="{path}" alt="{alt}"></a>'
-    )
+    # Keep the original screenshot intact and reveal the field in the gutters.
+    def thumbnail(w, m):
+        pad = 9 if m else 17
+        width = w - 2 * pad
+        with Image.open(path) as shot:
+            height = round(width * shot.height / shot.width)
+        data = base64.b64encode(Path(path).read_bytes()).decode()
+        art = f'<image x="{pad}" y="{pad}" width="{width}" height="{height}" href="data:image/webp;base64,{data}"/>'
+        return height + 2 * pad, art, 0.95
+
+    picture(f"shot{i+1}", alt, thumbnail, 50, f"{root}/{i+1}.md")
     count = len(shots)
     controls = (
         f"[← Previous]({(i - 1) % count + 1}.md)　 **{i + 1:02} / {count:02}**　 "
